@@ -78,13 +78,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it("refuses anything but a public GitHub repository at a full commit before fetching", async () => {
+it("refuses anything but a public GitHub repository at a full commit or a reference before fetching", async () => {
   const records = memoryRecords();
   const storage = open(records);
   expect(storage.imports).toBeUndefined();
   for (const [source, scope] of [
     [repository, { commit: commit.slice(0, 12), path: "counter" }],
-    [repository, { path: "counter" }],
     ["https://example.org/example-org/plugins", { commit, path: "counter" }],
     [repository, { commit, path: "../counter" }],
   ] as const)

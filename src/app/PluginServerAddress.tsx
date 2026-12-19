@@ -30,9 +30,7 @@ export function gitSourceLabel(repository: string) {
 /** Whether a source needs the outside-source warning: anything but a Community
  * Marketplace listing or a repository Block publishes on GitHub. */
 export function outsideSource(label: string, marketplace: boolean) {
-  return (
-    !marketplace && !label.toLowerCase().startsWith("github.com/block/")
-  );
+  return !marketplace && !label.toLowerCase().startsWith("github.com/block/");
 }
 
 /** The server address a `host.userOrigin` plugin is installed with. */

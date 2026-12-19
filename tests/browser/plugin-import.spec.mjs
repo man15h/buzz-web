@@ -1431,7 +1431,7 @@ test("opening Plugins protects unsaved Local settings across section changes", a
   await expect(folder).toHaveValue("");
 });
 
-test("browser omits native import acquisition controls", async ({
+test("browser offers only public GitHub repositories to Add", async ({
   page,
   app,
 }) => {
@@ -1441,10 +1441,12 @@ test("browser omits native import acquisition controls", async ({
       "Open the desktop app to load plugins from a folder or Git repository.",
     ),
   ).toHaveCount(0);
-  await expect(button(page, "Add")).toHaveCount(0);
-  await expect(page.getByRole("dialog", { name: "Add a plugin" })).toHaveCount(
-    0,
-  );
+  await button(page, "Add").click();
+  const dialog = page.getByRole("dialog", { name: "Add a plugin" });
+  await expect(
+    dialog.getByText(/^Public GitHub repositories only/),
+  ).toBeVisible();
+  await expect(dialog.getByLabel("Add from folder")).toHaveCount(0);
 });
 
 // Real font metrics, text wrapping and icon geometry are not observable in jsdom.

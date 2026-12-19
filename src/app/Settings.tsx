@@ -1296,7 +1296,8 @@ export function Settings({
     communities.snapshot,
   );
   // The browser has no native identity; its credentials key on the session.
-  const viewer = isTauri() ? nativeViewer : client.viewer || undefined;
+  const viewer =
+    nativeViewer ?? (isTauri() ? undefined : client.viewer || undefined);
   const selectedCommunity = client.memberships.find(
     (membership) => membership.id === client.selected,
   );

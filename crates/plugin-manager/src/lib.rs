@@ -1486,7 +1486,11 @@ fn with_user_origin(host: &mut HostGrants, origin: Option<&str>) {
         return;
     }
     if let Some(origin) = origin {
-        if !host.network_origins.iter().any(|declared| declared == origin) {
+        if !host
+            .network_origins
+            .iter()
+            .any(|declared| declared == origin)
+        {
             host.network_origins.push(origin.to_owned());
         }
     }
@@ -2069,9 +2073,7 @@ impl Manager {
     /// rather than on every catalog poll. `host.userOrigin` alone needs no
     /// network grant, so every host is read.
     fn restore_slots(&self, id: &str, revision: &str, host: &mut HostGrants) -> Result<()> {
-        if let Some((saved, slots, user_origin)) =
-            self.catalog_slots.lock().map_err(err)?.get(id)
-        {
+        if let Some((saved, slots, user_origin)) = self.catalog_slots.lock().map_err(err)?.get(id) {
             if saved == revision {
                 host.secrets.clone_from(slots);
                 host.user_origin = *user_origin;

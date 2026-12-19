@@ -245,7 +245,10 @@ mod tests {
         // "user" stands for the origin entered at install, so it needs the grant.
         let mut entered = manifest(json!([with(json!({"origins": ["user", ORIGINS[0]]}))]));
         entered["host"]["userOrigin"] = json!(true);
-        assert_eq!(serde_json::to_value(parse(&entered).unwrap()).unwrap(), entered);
+        assert_eq!(
+            serde_json::to_value(parse(&entered).unwrap()).unwrap(),
+            entered
+        );
         let old = json!({"id": "example.slots", "name": "Slots", "apiVersion": 1, "host": {}});
         assert!(parse(&old).unwrap().host.unwrap().secrets.is_empty());
         assert!(!serde_json::to_string(&parse(&old).unwrap())

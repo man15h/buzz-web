@@ -391,7 +391,9 @@ export function createPluginManager(
           const imports = storage.imports ?? storage.gitImports;
           if (!imports)
             throw new Error("Plugin imports require the desktop app");
-          return imports.install(token, path, options);
+          return options
+            ? imports.install(token, path, options)
+            : imports.install(token, path);
         },
         10_000,
         true,
