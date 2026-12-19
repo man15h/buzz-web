@@ -20515,6 +20515,28 @@ it("shows the owner's agents on other devices without running them, and leaves e
   await expect(service.save(sibling, { name: "Near" })).rejects.toThrow();
 });
 
+it("shows the owner's agents from their records on a host without native agents", async () => {
+  const ctx = new Context();
+  ctx.provide("pluginStatus", {
+    isActive: () => true,
+    subscribe: () => () => {},
+  });
+  const relay = fakeRelay();
+  relay.listed.push(record(sibling));
+  const service = new AgentsService(
+    ctx,
+    fakeCommunities(relay).communities,
+    undefined,
+    memoryStorage(),
+  );
+  await vi.waitFor(() =>
+    expect(service.find(sibling)).toMatchObject({
+      name: "Far",
+      place: "elsewhere",
+    }),
+  );
+});
+
 it("shows hosted agents while a slow background read holds the relay's background slot", async () => {
   const { service, plugin, session, connect } = await setup();
   plugin.agents.register(cloud().type);
