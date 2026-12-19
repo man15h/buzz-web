@@ -73,6 +73,12 @@ export const UPLOAD_FAILURES = {
     "Videos can be at most 10 minutes long. Trim this recording, then retry.",
   codec:
     "This file’s codec isn’t supported. Use H.264 video and AAC audio, then retry.",
+  web_heic:
+    "The browser can’t convert HEIC photos. Export this one as JPEG, or attach it in the desktop app.",
+  web_video:
+    "The browser can’t convert video. Attach MP4 with H.264 video and AAC audio, or attach this one in the desktop app.",
+  web_audio:
+    "The browser can’t convert audio. Attach this file in the desktop app.",
   type: "This file type isn’t supported.",
   rejected:
     "The server could not accept this file. Its format or metadata may not be supported.",
