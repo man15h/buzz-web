@@ -40,7 +40,7 @@ jobs:
       - name: Build the image
         run: docker build -f Dockerfile.web -t buzz-web .
       - name: Publish the image
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

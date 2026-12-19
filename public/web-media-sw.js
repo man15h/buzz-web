@@ -6,6 +6,11 @@
 const tokens = new Map(); // relay origin -> { authorization, expires }
 const waiting = new Map(); // relay origin -> [resolve]
 const BUSY_RETRIES = 10;
+// A token closer than this to its expiration isn't sent; the page signs anew.
+const TOKEN_MARGIN_SECONDS = 15;
+// Media reads only: an `<img>`, `<video>`, `<audio>` or the page's own fetch.
+// Never a document or a script, which would run on this app's origin.
+const MEDIA_DESTINATIONS = new Set(["image", "video", "audio", ""]);
 const VARIANT = /\/([0-9a-f]{64})\.(thumb\.webp|emoji\.webp|medium\.webp|large\.webp)$/;
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -33,7 +38,7 @@ self.addEventListener("message", (event) => {
 async function token(origin) {
   const live = () => {
     const held = tokens.get(origin);
-    return held && held.expires - Date.now() / 1000 > 30 ? held : undefined;
+    return held && held.expires - Date.now() / 1000 > TOKEN_MARGIN_SECONDS ? held : undefined;
   };
   if (live()) return live();
   const arrived = new Promise((resolve) => {
@@ -119,5 +124,12 @@ self.addEventListener("fetch", (event) => {
     url.pathname !== `${scope.pathname}_media`
   )
     return;
+  if (
+    event.request.mode === "navigate" ||
+    !MEDIA_DESTINATIONS.has(event.request.destination)
+  ) {
+    event.respondWith(new Response("Not a media read", { status: 403 }));
+    return;
+  }
   event.respondWith(media(event.request, url));
 });

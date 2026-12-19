@@ -41,6 +41,7 @@ import {
   intentBody,
 } from "./activity-api";
 import { readApiFailure } from "./http-admission";
+import { verifyClaims } from "./web-verify";
 import {
   acceptReadStatePublish,
   admitSignedRequest,
@@ -168,38 +169,57 @@ export async function webRelayRequest(
   );
 }
 
+// A worker that hasn't answered by then is treated as failed.
+const VERIFY_TIMEOUT_MS = 10_000;
 let verifier: Worker | undefined;
 let verifications = 0;
-const pending = new Map<number, (valid: readonly boolean[]) => void>();
-/** BIP-340 checks run in a worker, off the page's main thread. */
+const pending = new Map<number, (valid: readonly boolean[] | undefined) => void>();
+/** The worker failed to load or died: every waiting batch is checked on the
+ * page instead, and the next batch starts a new worker. */
+function dropVerifier() {
+  verifier?.terminate();
+  verifier = undefined;
+  for (const settle of pending.values()) settle(undefined);
+  pending.clear();
+}
+/** BIP-340 checks run in a worker, off the page's main thread. If the worker
+ * fails or stalls, the page checks them itself rather than hang every read. */
 export const verifyWebSignatures: SignatureVerifier = (claims, signal) => {
   if (!claims.length) return Promise.resolve([]);
-  const worker = (verifier ??= new Worker(
-    new URL("./web-verify.worker.ts", import.meta.url),
-    { type: "module" },
-  ));
-  if (!worker.onmessage)
-    worker.onmessage = ({
-      data,
-    }: MessageEvent<{ id: number; valid: boolean[] }>) => {
-      pending.get(data.id)?.(data.valid);
-      pending.delete(data.id);
-    };
+  const batch = claims.map(({ id, pubkey, sig }) => ({ id, pubkey, sig }));
+  let worker: Worker;
+  try {
+    worker = verifier ??= new Worker(
+      new URL("./web-verify.worker.ts", import.meta.url),
+      { type: "module" },
+    );
+  } catch {
+    return Promise.resolve(verifyClaims(batch));
+  }
+  worker.onmessage = ({
+    data,
+  }: MessageEvent<{ id: number; valid: boolean[] }>) => {
+    pending.get(data.id)?.(data.valid);
+    pending.delete(data.id);
+  };
+  worker.onerror = worker.onmessageerror = dropVerifier;
   const id = ++verifications;
   return new Promise((resolve, reject) => {
     const abort = () => {
+      clearTimeout(timer);
       pending.delete(id);
       reject(signal?.reason);
     };
+    const timer = setTimeout(() => {
+      if (pending.has(id)) dropVerifier();
+    }, VERIFY_TIMEOUT_MS);
     signal?.addEventListener("abort", abort, { once: true });
     pending.set(id, (valid) => {
+      clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
-      resolve(valid);
+      resolve(valid ?? verifyClaims(batch));
     });
-    worker.postMessage({
-      id,
-      claims: claims.map(({ id, pubkey, sig }) => ({ id, pubkey, sig })),
-    });
+    worker.postMessage({ id, claims: batch });
   });
 };
 
@@ -220,7 +240,8 @@ export function webMediaUrl(
   return `${import.meta.env.BASE_URL}_media?${query}`;
 }
 
-const MEDIA_TOKEN_SECONDS = 10 * 60;
+// A strict relay refuses a `get` token that expires over 60 s after it was signed.
+const MEDIA_TOKEN_SECONDS = 60;
 /** Keeps the service worker holding a fresh `get` token for this relay. The
  * token names the server, not a file, so one signature covers every image. */
 function provideMediaTokens(viewer: string, origin: string) {
@@ -230,7 +251,7 @@ function provideMediaTokens(viewer: string, origin: string) {
   let signing: Promise<void> | undefined;
   const send = async () => {
     const now = Math.floor(Date.now() / 1000);
-    if (expires - now > 60) return;
+    if (expires - now > 30) return;
     const token = await signAs(viewer, {
       kind: 24242,
       created_at: now,
@@ -268,11 +289,8 @@ function provideMediaTokens(viewer: string, origin: string) {
   };
   worker.addEventListener("message", asked);
   refresh();
-  const timer = setInterval(refresh, 60_000);
-  return () => {
-    clearInterval(timer);
-    worker.removeEventListener("message", asked);
-  };
+  // No timer: tokens are short, so sign only when the worker has a read.
+  return () => worker.removeEventListener("message", asked);
 }
 
 /** Registers the media worker once per page; reads wait for it to control the page. */
