@@ -276,7 +276,8 @@ function provideMediaTokens(viewer: string, origin: string) {
     });
   };
   const refresh = () => {
-    signing ??= send()
+    if (signing) return;
+    signing = send()
       .catch(() => {
         expires = 0;
       })
