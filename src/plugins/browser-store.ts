@@ -5,6 +5,7 @@ import type { GitScope, ImportPreview, InstallOptions } from "./types";
 // each pinned to one commit and read from raw.githubusercontent.com. It
 // mirrors the native Git import's checks for an unsigned `plugin.js` beside
 // its `manifest.json`; signed releases, folders and URLs need the desktop app.
+// With `listed`, it reads only what the site's plugin list names.
 
 export type BrowserPluginRecord = Readonly<{
   id: string;
@@ -289,17 +290,32 @@ async function sha256(value: string) {
   ).join("");
 }
 
+/** The list entry for a source: its plugin id and server address, if any. */
+export type ListedSource = Readonly<{ id: string; userOrigin?: string }>;
+
 export function createBrowserPluginStore({
   records,
   reserved,
+  listed,
   fetch: request = (input, init) => globalThis.fetch(input, init),
 }: {
   records: BrowserPluginRecords;
   /** Bundled, built-in and retired IDs, which an installed plugin can't take. */
   reserved(id: string): boolean;
+  /** The list entry naming this source at this commit; undefined refuses it. */
+  listed?: (
+    source: Readonly<{ repository: string; commit: string; path: string }>,
+  ) => Promise<ListedSource | undefined>;
   fetch?: typeof globalThis.fetch;
 }) {
-  const pending = new Map<string, Omit<BrowserPluginRecord, "enabled">>();
+  const pending = new Map<
+    string,
+    Omit<BrowserPluginRecord, "enabled"> & { listedOrigin?: string }
+  >();
+  const unlisted = () =>
+    new Error(
+      "This site's plugin list doesn't name this plugin at this commit.",
+    );
 
   async function read(url: string) {
     const response = await request(url, {
@@ -413,6 +429,11 @@ export function createBrowserPluginStore({
     const located = repo && browserGitSource(repository, commit, scope?.path);
     if (!located || !commit) throw new Error(unsupported);
     const { path, api, base } = located;
+    // Checked before any read, so nothing unlisted is fetched.
+    const entry = listed
+      ? await listed({ repository, commit, path })
+      : undefined;
+    if (listed && !entry) throw unlisted();
     await onReference(api, commit, reference);
     const manifestText = await read(`${base}/manifest.json`);
     if (manifestText === null)
@@ -437,6 +458,10 @@ export function createBrowserPluginStore({
     const manifest = parseManifest(manifestText);
     if (reserved(manifest.id))
       throw new Error("Cannot replace a bundled plugin");
+    if (entry && entry.id !== manifest.id)
+      throw new Error(
+        `The plugin at ${path} is ${manifest.id}, not ${entry.id}.`,
+      );
     if (!code.trim()) throw new Error("Plugin module is empty");
     const artifact = JSON.stringify({ manifest, code });
     if (bytes(artifact) > LIMIT)
@@ -449,6 +474,9 @@ export function createBrowserPluginStore({
       code,
       revision,
       source: { repository, reference, path, commit },
+      ...(entry?.userOrigin !== undefined && {
+        listedOrigin: entry.userOrigin,
+      }),
     });
     return {
       token,
@@ -480,7 +508,9 @@ export function createBrowserPluginStore({
     if (!record || record.source.path !== path)
       throw new Error("This plugin preview expired; review it again");
     if (reserved(record.id)) throw new Error("Cannot replace a bundled plugin");
-    const userOrigin = options?.userOrigin;
+    // The list's address wins over one typed at install.
+    const { listedOrigin, ...saved } = record;
+    const userOrigin = listedOrigin ?? options?.userOrigin;
     const declared = record.manifest.host?.userOrigin === true;
     if (declared && !(userOrigin && httpsOrigin(userOrigin)))
       throw new Error(
@@ -490,7 +520,7 @@ export function createBrowserPluginStore({
       (item) => item.id === record.id,
     );
     await records.put({
-      ...record,
+      ...saved,
       ...(declared && userOrigin ? { userOrigin } : {}),
       enabled: existing?.enabled ?? false,
     });

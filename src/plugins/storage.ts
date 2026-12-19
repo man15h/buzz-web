@@ -10,10 +10,18 @@ import {
   indexedDbPluginRecords,
 } from "./browser-store";
 import { browserSecrets } from "../features/host/browser-secrets";
+import {
+  WEB_POLICY_PATH,
+  type WebPolicy,
+  fetchWebPolicy,
+  sameSource,
+  webManaged,
+} from "./web-policy";
 import type {
   Catalog,
   CatalogRead,
   GitImports,
+  ManagedChange,
   PluginInfo,
   StorageResult,
   ManagementAction,
@@ -28,6 +36,9 @@ const storageKey = "buzzodz.plugins.v1";
 const choicesOnlyKey = "buzzodz.plugins.v1.choices-only";
 // Settings owns this ID now, and older releases still bundle it.
 const PAIRING_ID = "buzz.pairing";
+// Plugins the person removed, which the list's automatic installs leave out.
+const removedKey = "buzzodz.plugins.web-policy.removed";
+const POLICY_TTL = 5 * 60_000;
 
 const installedInfo = (record: BrowserPluginRecord): PluginInfo => ({
   manifest: record.manifest,
@@ -57,17 +68,116 @@ export function createPluginStorage(
     fetch?: typeof globalThis.fetch;
   } = {},
 ) {
+  const reserved = (id: string) =>
+    id === PAIRING_ID ||
+    builtIn.includes(id) ||
+    Object.hasOwn(RETIRED_PLUGIN_IDS, id) ||
+    bundledCatalog().some((plugin) => plugin.manifest.id === id);
+  type PolicyRead = { policy?: WebPolicy; error?: string };
+  let policyRead: { at: number; result: Promise<PolicyRead> } | undefined;
+  function readPolicy(force = false) {
+    if (!force && policyRead && Date.now() - policyRead.at < POLICY_TTL)
+      return policyRead.result;
+    const result = fetchWebPolicy(reserved, fetch).then(
+      (policy): PolicyRead => (policy ? { policy } : {}),
+      (error: unknown): PolicyRead => ({ error: String(error) }),
+    );
+    policyRead = { at: Date.now(), result };
+    return result;
+  }
   const browserStore = desktop
     ? undefined
     : createBrowserPluginStore({
         records,
-        reserved: (id) =>
-          id === PAIRING_ID ||
-          builtIn.includes(id) ||
-          Object.hasOwn(RETIRED_PLUGIN_IDS, id) ||
-          bundledCatalog().some((plugin) => plugin.manifest.id === id),
+        reserved,
+        listed: async ({ repository, commit, path }) => {
+          const entry = (await readPolicy()).policy?.entries.find(
+            (item) =>
+              item.repository === repository &&
+              item.commit === commit &&
+              item.path === path,
+          );
+          return (
+            entry && {
+              id: entry.id,
+              ...(entry.userOrigin !== undefined && {
+                userOrigin: entry.userOrigin,
+              }),
+            }
+          );
+        },
         ...(fetch && { fetch }),
       });
+  function removedIds() {
+    try {
+      const value: unknown = JSON.parse(
+        localStorage.getItem(removedKey) ?? "[]",
+      );
+      return new Set(Array.isArray(value) ? value.map(String) : []);
+    } catch {
+      return new Set<string>();
+    }
+  }
+  const automatic: ManagedChange[] = [];
+  // One attempt per pin and page load, so a failing entry isn't refetched on every read.
+  const attempted = new Set<string>();
+  let applying: Promise<boolean> | undefined;
+  /** Installs and updates the list's automatic entries; true when any changed. */
+  async function applyAutomatic(policy: WebPolicy, plugins: PluginInfo[]) {
+    if (!browserStore) return false;
+    const removed = removedIds();
+    let changed = false;
+    for (const entry of policy.entries) {
+      const installed = plugins.find(
+        (plugin) => plugin.manifest.id === entry.id,
+      );
+      const pin =
+        installed?.updateSource && "commit" in installed.updateSource
+          ? installed.updateSource.commit
+          : undefined;
+      const install =
+        entry.install === "automatic" && !installed && !removed.has(entry.id);
+      const update =
+        entry.update === "automatic" &&
+        !!installed &&
+        sameSource(entry, installed) &&
+        pin !== entry.commit;
+      const key = `${entry.id}@${entry.commit}`;
+      if ((!install && !update) || attempted.has(key)) continue;
+      attempted.add(key);
+      try {
+        const preview = await browserStore.git(
+          entry.repository,
+          entry.reference,
+          undefined,
+          { commit: entry.commit, path: entry.path },
+        );
+        const candidate = preview.candidates[0];
+        // As on desktop, an update asking for different access is reviewed.
+        if (
+          !candidate ||
+          (installed &&
+            JSON.stringify(candidate.manifest.host ?? null) !==
+              JSON.stringify(installed.manifest.host ?? null))
+        ) {
+          await browserStore.discard(preview.token);
+          continue;
+        }
+        await browserStore.install(preview.token, entry.path);
+        if (install) await browserStore.setEnabled(entry.id, true);
+        automatic.push({
+          id: entry.id,
+          name: candidate.manifest.name,
+          revision: candidate.revision,
+          action: install ? "installed" : "updated",
+        });
+        changed = true;
+      } catch {
+        // Left missing or outdated, for the person to review.
+      }
+    }
+    return changed;
+  }
   function webCatalog(reset = false): StorageResult {
     const catalog: Catalog = {
       profile: "browser",
@@ -140,17 +250,50 @@ export function createPluginStorage(
     return { status: "ready", catalog, externalPluginsPaused: false };
   }
   // Plugins this browser installed follow the bundled ones; a bundled ID wins.
-  async function browserCatalog(reset = false): Promise<StorageResult> {
+  // Only those the site's list still names run; the rest stay stored, unused.
+  async function browserCatalog(
+    reset = false,
+    refresh = false,
+  ): Promise<StorageResult> {
     const result = webCatalog(reset);
     if (result.status !== "ready" || !browserStore) return result;
     const bundled = new Set(
       result.catalog.plugins.map((plugin) => plugin.manifest.id),
     );
-    // A failed read leaves installed plugins out of this catalog, not deleted.
-    const records = await browserStore.list().catch(() => []);
-    for (const record of records)
-      if (!bundled.has(record.id))
-        result.catalog.plugins.push(installedInfo(record));
+    const { policy, error } = await readPolicy(refresh);
+    const installed = async () =>
+      // A failed read leaves installed plugins out of this catalog, not deleted.
+      (await browserStore.list().catch(() => []))
+        .filter(
+          (record) =>
+            !bundled.has(record.id) &&
+            policy?.entries.some(
+              (entry) =>
+                entry.id === record.id &&
+                entry.repository === record.source.repository &&
+                entry.path === record.source.path,
+            ),
+        )
+        .map(installedInfo);
+    let plugins = await installed();
+    if (policy) {
+      applying ??= applyAutomatic(policy, [
+        ...result.catalog.plugins,
+        ...plugins,
+      ]).finally(() => {
+        applying = undefined;
+      });
+      if (await applying) plugins = await installed();
+    }
+    result.catalog.plugins.push(...plugins);
+    if (policy)
+      result.managed = webManaged(policy, result.catalog.plugins, automatic);
+    else if (error)
+      result.managed = {
+        status: "invalid",
+        path: WEB_POLICY_PATH,
+        reason: error,
+      };
     return result;
   }
   /** `inUse`: plugins running agent work, which an update with no review must not stop.
@@ -165,7 +308,9 @@ export function createPluginStorage(
     return key === known ? { status: "unchanged" } : { ...result, key };
   }
   async function refreshManaged(): Promise<StorageResult> {
-    return desktop ? invoke("plugin_managed_refresh") : browserCatalog();
+    return desktop
+      ? invoke("plugin_managed_refresh")
+      : browserCatalog(false, true);
   }
   async function changePlugin(
     action: ManagementAction,
@@ -182,6 +327,10 @@ export function createPluginStorage(
         // Its saved credentials go first, so none outlives the plugin.
         await browserSecrets().clearPlugin(id);
         await browserStore.remove(id);
+        localStorage.setItem(
+          removedKey,
+          JSON.stringify([...removedIds().add(id)]),
+        );
       } else if (action === "enable" || action === "disable")
         await browserStore.setEnabled(id, action === "enable");
       else
@@ -265,7 +414,7 @@ export function createPluginStorage(
         discard: (token) => invoke("plugin_import_discard", { token }),
       }
     : undefined;
-  // The browser reads public GitHub plugins at a pinned commit, and nothing else.
+  // The browser reads public GitHub plugins the site's list pins, and nothing else.
   const gitImports: GitImports | undefined = browserStore && {
     git: browserStore.git,
     install: async (token, path, options) => {
@@ -290,7 +439,7 @@ export type PluginStorage = Omit<
   "imports" | "gitImports" | "refreshManaged"
 > & {
   imports?: PluginImports | undefined;
-  /** Present only in the browser, which installs nothing but pinned GitHub plugins. */
+  /** Present only in the browser, which installs only what the site's list names. */
   gitImports?: GitImports | undefined;
   refreshManaged?: (() => Promise<StorageResult>) | undefined;
 };

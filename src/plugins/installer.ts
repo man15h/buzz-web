@@ -1,5 +1,4 @@
 import { Service, type Context } from "@deepseek-ai/cordis";
-import { browserGitSource } from "./browser-store";
 import type { PluginManager } from "./manager";
 import { resolveOwner } from "./owner";
 import { isIssuedOwner } from "./provenance";
@@ -731,11 +730,25 @@ export function createPluginInstallCore({
       : "different";
   };
 
+  // The browser installs only what its site's plugin list pins.
+  const listed = (source: PluginInstallSource) => {
+    if (isUrlInstallSource(source)) return false;
+    const { configuration } = plugins.snapshot();
+    const managed =
+      configuration.status === "ready" ? configuration.managed : undefined;
+    return (
+      managed?.status === "ready" &&
+      managed.plugins.some(
+        (entry) =>
+          "repository" in entry &&
+          entry.repository === source.repository &&
+          entry.commit === source.commit?.toLowerCase() &&
+          entry.path === (source.path ?? "."),
+      )
+    );
+  };
   const accepts = (source: PluginInstallSource) =>
-    !!plugins.imports ||
-    (!!plugins.gitImports &&
-      !isUrlInstallSource(source) &&
-      !!browserGitSource(source.repository, source.commit, source.path));
+    !!plugins.imports || (!!plugins.gitImports && listed(source));
 
   return {
     supportsUpdateBatch: !!plugins.imports,

@@ -178,7 +178,8 @@ export function ManagedPlugins({
   const [reviewingId, setReviewingId] = useState<string>();
   const trigger = useRef<HTMLElement | null>(null);
   const reviewed = useRef(false);
-  if (!plugins.imports || !managed) return null;
+  // The browser installs its site's list through its narrower Git import.
+  if (!(plugins.imports || plugins.gitImports) || !managed) return null;
   const source = managed.status === "ready" ? managed.source : "";
   const reviewingEntry =
     managed.status === "ready"
@@ -198,6 +199,7 @@ export function ManagedPlugins({
       busy={busy}
       source={source}
       entry={reviewingEntry}
+      vetted
       refusal={installOnlyReview ? installedReason(catalog) : undefined}
       recheck={
         installOnlyReview
@@ -502,14 +504,14 @@ export function ManagedPluginReview({
   onInstalled,
   onOpen,
   onClose,
-  marketplace = false,
+  vetted = false,
 }: {
   plugins: PluginManager;
   catalog: Catalog;
   busy: boolean;
   source: string;
-  /** A Community Marketplace listing asked for it, so no outside-source warning. */
-  marketplace?: boolean | undefined;
+  /** A plugin policy recommends it, so no outside-source warning. */
+  vetted?: boolean | undefined;
   /** The live recommendation; undefined once the policy no longer lists it. */
   entry: ReviewEntry | undefined;
   authorizeGit?: Authorize | undefined;
@@ -680,7 +682,11 @@ export function ManagedPluginReview({
     ? review.preview.candidates.find((item) => item.path === review.path)
     : undefined;
   const updating = !!existing || !!reviewedUpdate;
-  const address = useServerAddress(existing?.userOrigin);
+  // A web policy can name the server address; the field shows it.
+  const address = useServerAddress(
+    existing?.userOrigin ??
+      (entry && "userOrigin" in entry ? entry.userOrigin : undefined),
+  );
   const reinstall =
     reviewedUpdate && reviewedUpdate.installed.sha256 === reviewedUpdate.sha256;
   const sameRevision = !!candidate && candidate.revision === existing?.revision;
@@ -783,7 +789,7 @@ export function ManagedPluginReview({
         manifest={candidate.manifest}
         source={trustSource}
         warn={
-          !updating && !!trustSource && outsideSource(trustSource, marketplace)
+          !updating && !!trustSource && outsideSource(trustSource, vetted)
         }
         address={address}
         disabled={installing}
@@ -1135,15 +1141,12 @@ export function BrowserGitInstallReview({
   request,
   returnFocus,
   onOpenInstalled,
-  marketplace = false,
 }: {
   plugins: PluginManager;
   catalog: Catalog;
   busy: boolean;
   source: GitPluginInstallSource;
   requester: string;
-  /** The request came from a Community Marketplace listing. */
-  marketplace?: boolean | undefined;
   holdReview?: (() => () => void) | undefined;
   /** The plugin's pending request, settled by this review. */
   request: Readonly<{
@@ -1262,7 +1265,6 @@ export function BrowserGitInstallReview({
         state: current ? "outdated" : "missing",
       }}
       requestedBy={{ name: requester, reason: "" }}
-      marketplace={marketplace}
       refusal={conflict}
       confirm={() => request.confirm(request.id)}
       returnFocus={returnFocus}

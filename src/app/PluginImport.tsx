@@ -36,13 +36,7 @@ import {
 import { gitScope } from "../plugins/git-scope";
 import type { PluginManager } from "../plugins/manager";
 import { samePluginRelease } from "../plugins/same-release";
-import type {
-  Catalog,
-  GitImports,
-  ImportPreview,
-  PluginImports,
-  PluginInfo,
-} from "../plugins/types";
+import type { Catalog, ImportPreview, PluginInfo } from "../plugins/types";
 import {
   COMMUNITY_MARKETPLACE_ID,
   FOLDER_SOURCE,
@@ -63,30 +57,6 @@ import type { GitPluginSource } from "../features/navigation/targets";
 
 // The native importer has one slot, shared by successive dialogs.
 const importOperations = new WeakMap<object, Promise<void>>();
-// The browser adds public GitHub repositories only; the form offers nothing else.
-const gitOnlyAdapters = new WeakMap<GitImports, PluginImports>();
-function gitOnlyImports(git: GitImports | undefined) {
-  if (!git) return undefined;
-  let adapter = gitOnlyAdapters.get(git);
-  if (!adapter) {
-    const desktopOnly = () =>
-      Promise.reject(new Error("Use the Buzz desktop app for this source."));
-    adapter = {
-      folder: desktopOnly,
-      checkPath: desktopOnly,
-      checkFolder: desktopOnly,
-      previewFolder: desktopOnly,
-      files: desktopOnly,
-      url: desktopOnly,
-      checkGit: desktopOnly,
-      git: git.git,
-      install: git.install,
-      discard: git.discard,
-    };
-    gitOnlyAdapters.set(git, adapter);
-  }
-  return adapter;
-}
 import type {
   PluginInstallOutcome,
   GitPluginInstallRequest,
@@ -253,8 +223,7 @@ export function PluginImport({
     repository: string,
   ) => Promise<{ repository: string; token: string } | null>;
 }) {
-  const imports = plugins.imports ?? gitOnlyImports(plugins.gitImports);
-  const gitOnly = !plugins.imports;
+  const imports = plugins.imports;
   const [open, setOpen] = useState(!!initialGit);
   usePluginReview(!!productDialog && open);
   const [dragging, setDragging] = useState(false);
@@ -268,8 +237,8 @@ export function PluginImport({
   const savedSource =
     recordedSource && "url" in recordedSource ? undefined : recordedSource;
   const checks = useMemo(
-    () => updateChecks ?? sharedPluginUpdateChecks(plugins.imports),
-    [updateChecks, plugins.imports],
+    () => updateChecks ?? sharedPluginUpdateChecks(imports),
+    [updateChecks, imports],
   );
   const checkSnapshot = useSyncExternalStore(checks.subscribe, checks.snapshot);
   const sourceCheck = pluginUpdateCheck(checkSnapshot, currentPlugin);
@@ -882,8 +851,7 @@ export function PluginImport({
     );
     await load(
       async () => {
-        // The browser reads public GitHub only, so it signs in nowhere.
-        const signed = gitOnly ? null : await authorizeGit?.(repository);
+        const signed = await authorizeGit?.(repository);
         const result = signed
           ? await imports.git(
               signed.repository,
@@ -1633,7 +1601,7 @@ export function PluginImport({
           <div hidden={!!preview || (!!updateId && !!savedSource)}>
             {(!updateId || !savedSource) && (
               <div className={styles.columns}>
-                {!bound && !gitOnly && (
+                {!bound && (
                   <section
                     aria-label="Add from folder"
                     className={styles.folder}
@@ -1763,9 +1731,10 @@ export function PluginImport({
                       </p>
                     )}
                     <p className="m-0 text-caption text-muted">
-                      {gitOnly
-                        ? "Public GitHub repositories only; owner/repository also works. For other sources, use the Buzz desktop app."
-                        : "HTTPS or SSH; GitHub owner/repository also works. SSH uses your agent and known hosts. Password prompts and credential helpers are not used. Buzz git repositories in this community sign in with your account."}
+                      HTTPS or SSH; GitHub owner/repository also works. SSH uses
+                      your agent and known hosts. Password prompts and
+                      credential helpers are not used. Buzz git repositories in
+                      this community sign in with your account.
                     </p>
                     <div className="justify-self-start">
                       <Button

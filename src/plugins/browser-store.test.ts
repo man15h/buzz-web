@@ -8,7 +8,15 @@ const repository = "https://github.com/example-org/plugins";
 const raw = `https://raw.githubusercontent.com/example-org/plugins/${commit}/counter`;
 const forked = "f".repeat(40);
 const code = "export function apply() {}";
+const entry = { repository, reference: "main", commit, path: "counter" };
+const policy = (plugins: object[]) =>
+  JSON.stringify({ version: 2, source: "Example Org", plugins });
 const files: Record<string, string> = {
+  // The site's plugin list, the browser's only source.
+  "/managed-plugins.json": policy([
+    { id: "example.counter", ...entry },
+    { id: "example.forked", ...entry, commit: forked },
+  ]),
   [`${raw}/manifest.json`]: JSON.stringify({
     id: "example.counter",
     name: "Counter",
@@ -90,8 +98,49 @@ it("refuses anything but a public GitHub repository at a full commit or a refere
     await expect(
       storage.gitImports?.git(source, "main", undefined, scope),
     ).rejects.toThrow();
-  expect(fetch).not.toHaveBeenCalled();
+  expect(
+    fetch.mock.calls.filter(([url]) => String(url).startsWith("https:")),
+  ).toHaveLength(0);
   expect(records.rows.size).toBe(0);
+});
+
+it("installs only what the site's list names, and its automatic entries as it loads", async () => {
+  const records = memoryRecords();
+  const other = "1".repeat(40);
+  await expect(
+    open(records).gitImports?.git(repository, "main", undefined, {
+      commit: other,
+      path: "counter",
+    }),
+  ).rejects.toThrow("plugin list doesn't name");
+  expect(
+    fetch.mock.calls.filter(([url]) => String(url).startsWith("https:")),
+  ).toHaveLength(0);
+
+  files["/managed-plugins.json"] = policy([
+    { id: "example.counter", ...entry, install: "automatic" },
+  ]);
+  try {
+    const storage = open(records);
+    const result = await storage.getCatalog();
+    expect(result).toMatchObject({
+      managed: {
+        status: "ready",
+        source: "Example Org",
+        plugins: [{ id: "example.counter", state: "current" }],
+        automatic: [{ id: "example.counter", action: "installed" }],
+      },
+    });
+    expect(await plugin(storage)).toMatchObject({ enabled: true });
+    // Removed by the person, it is not installed again.
+    await storage.changePlugin("remove", "example.counter");
+    expect(await plugin(open(records))).toBeUndefined();
+  } finally {
+    files["/managed-plugins.json"] = policy([
+      { id: "example.counter", ...entry },
+      { id: "example.forked", ...entry, commit: forked },
+    ]);
+  }
 });
 
 it("refuses a commit that is not on the reference before reading its files", async () => {

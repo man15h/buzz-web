@@ -50,6 +50,8 @@ export type ManagedGitEntry = ManagedModes & {
   reference: string;
   commit: string;
   path: string;
+  /** A web policy's server address for a `host.userOrigin` plugin. */
+  userOrigin?: string;
   state: ManagedState;
 };
 /** A single plugin artifact pinned by SHA-256, for people without Git access. */

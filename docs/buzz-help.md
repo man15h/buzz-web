@@ -812,10 +812,12 @@ Community Marketplace is a separate bundled plugin, off by default. Enable it
 in **All**, then open it from the top bar to browse public plugins and plugins
 in your community’s Git repositories. Choose **Add to Buzz** to review a plugin.
 It connects to `api.github.com` and `raw.githubusercontent.com` for public listings.
-In a browser, **Add to Buzz** works for public GitHub listings, and the plugin is
-saved in that browser only. Choose **Reinstall** when a listing moves to
-a newer commit to review the update. Installing from a folder, a link or another
-Git host, and automatic update checks, need the desktop app.
+In a browser, the only plugins are the ones the site's host lists, shown in
+**Settings → Plugins** as recommendations: install the ones you need, and the
+host may have installed some for everyone. Each is saved in that browser only.
+The web has no **Add plugin**, and the Community Marketplace there installs only
+listings the host's list names; ask the site's host for a plugin, or use the
+desktop app.
 
 The Notes reader is no longer bundled. When it becomes available in the
 Marketplace, install and enable it on desktop to restore **Shared notes**.
