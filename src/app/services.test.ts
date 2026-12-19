@@ -167,8 +167,12 @@ async function openCommunities() {
   await vi.advanceTimersByTimeAsync(0);
   expect(services.relay.snapshot().status).toBe("ready");
   expect(streams).toHaveLength(2);
-  expect(signals.length).toBeGreaterThanOrEqual(5);
-  expect(signals.every((signal) => !signal.aborted)).toBe(true);
+  // Agents aborts its record read in a community it rebinds or lets go of;
+  // everything else stays open until shutdown.
+  expect(
+    signals.filter((signal) => !signal.aborted).length,
+  ).toBeGreaterThanOrEqual(5);
+  for (const stream of streams) expect(stream.close).not.toHaveBeenCalled();
 }
 function expectHostStopped() {
   expect(signals.every((signal) => signal.aborted)).toBe(true);

@@ -10,12 +10,19 @@ test.use({
   enabledPlugins: ["buzz.community-marketplace"],
 });
 
-// The web host can't make plugin network requests, so the page shows the index
-// built into this version and says so.
-test("Community Marketplace opens from the page list, browses the built-in index and hands installs to the desktop app", async ({
+// The live index is unreachable here, so the page shows the index built into
+// this version and says so.
+const unreachableIndex = (page) =>
+  page.route(
+    "https://raw.githubusercontent.com/block/buzz-plugins/index/index.json",
+    (route) => route.abort("connectionfailed"),
+  );
+
+test("Community Marketplace opens from the page list, browses the built-in index and offers browser installs", async ({
   page,
   app,
 }) => {
+  await unreachableIndex(page);
   await open(page, app);
   await openPage(page, "Community Marketplace");
   await expect(
@@ -31,26 +38,27 @@ test("Community Marketplace opens from the page list, browses the built-in index
   await expect(
     page.getByText("Shortcut counter", { exact: true }),
   ).toBeVisible();
-  // Installs are handed off to the desktop app, not offered here.
+  // GitHub listings pinned to a commit install in the browser too.
   await expect(page.getByRole("button", { name: "Add to Buzz" })).toHaveCount(
-    0,
+    1,
   );
   await page.getByRole("searchbox").fill("");
   await page
     .getByRole("button", { name: "Details for Counter playground" })
     .click();
   await expect(
-    page.getByRole("link", { name: "Open in the Buzz desktop app" }),
+    page.getByRole("button", { name: "Add to Buzz" }).first(),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add to Buzz" })).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByRole("link", { name: "Open in the Buzz desktop app" }),
+  ).toHaveCount(0);
 });
 
 test("the Add your plugin dialog keeps its actions in view in a short window", async ({
   page,
   app,
 }) => {
+  await unreachableIndex(page);
   await open(page, app);
   await openPage(page, "Community Marketplace");
   await page.setViewportSize({ width: 900, height: 400 });

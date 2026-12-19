@@ -293,6 +293,8 @@ it("opens the addressed plugin's update checkbox and keeps its action separate f
           snapshot: () => state,
           requests: noRequests,
           change,
+          // Update checks are offered only where native imports run them.
+          imports: { discard: vi.fn() },
         } as unknown as Parameters<typeof Settings>[0]["plugins"]
       }
       onPluginDetailsClosed={close}
