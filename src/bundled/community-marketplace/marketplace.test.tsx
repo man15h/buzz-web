@@ -358,6 +358,24 @@ describe("loadIndex", () => {
       } as never),
     ).toEqual(fallback);
   });
+
+  it("reads the published index directly in the browser, which can't make host requests", async () => {
+    desktop.tauri = false;
+    const fetch = vi.fn(
+      async () => new Response(JSON.stringify(rawIndex([rawListing()]))),
+    );
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const result = await loadIndex({
+        request: vi.fn(async () => Promise.reject(new Error("desktop only"))),
+      } as never);
+      expect(result.live).toBe(true);
+      expect(result.index.plugins).toHaveLength(1);
+      expect(fetch).toHaveBeenCalledWith(INDEX_URL, expect.anything());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("sort orders", () => {
@@ -1154,13 +1172,18 @@ describe("Add to Buzz", () => {
 });
 
 describe("on the web host", () => {
-  const webPage = async (slug?: string) => {
+  const webPage = async (slug?: string, canRequestInstall?: () => boolean) => {
     desktop.tauri = false;
     const net = hostWith();
     const requestInstall = vi.fn(async () => "installed");
     const { registered } = fakeContext({
       request: net.request,
-      ...installer(requestInstall),
+      reflect: {
+        get: (name: string) =>
+          name === "pluginInstaller"
+            ? { requestInstall, canRequestInstall }
+            : undefined,
+      },
     });
     const Page = registered[0]!.component;
     await act(async () =>
@@ -1184,6 +1207,16 @@ describe("on the web host", () => {
     expect(screen.getByText(/needs the Buzz desktop app/)).toBeTruthy();
     expect(requestInstall).not.toHaveBeenCalled();
     expect(net.calls.every((call) => call.url === INDEX_URL)).toBe(true);
+  });
+
+  it("adds a plugin when the host can review the install here", async () => {
+    const { requestInstall } = await webPage(counter.slug, () => true);
+    await screen.findByRole("heading", { name: "Counter", level: 1 });
+    expect(screen.queryByText(/needs the Buzz desktop app/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add to Buzz" }));
+    await waitFor(() =>
+      expect(requestInstall).toHaveBeenCalledWith(sourceOf(counter)),
+    );
   });
 
   it("shows cards without install buttons", async () => {

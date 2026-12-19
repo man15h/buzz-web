@@ -62,16 +62,18 @@ export function createPluginManager(
   {
     bundled,
     builtIn = [],
-    storage = createPluginStorage(() =>
-      bundled.map(({ manifest, enabledByDefault = true }) => ({
-        manifest,
-        source: "bundled",
-        enabled: enabledByDefault,
-        revision: "bundled",
-        previous: null,
-        reloadable: false,
-        error: null,
-      })),
+    storage = createPluginStorage(
+      () =>
+        bundled.map(({ manifest, enabledByDefault = true }) => ({
+          manifest,
+          source: "bundled",
+          enabled: enabledByDefault,
+          revision: "bundled",
+          previous: null,
+          reloadable: false,
+          error: null,
+        })),
+      { builtIn: builtIn.map(({ manifest }) => manifest.id) },
     ),
   }: {
     bundled: readonly BundledPlugin[];
@@ -381,12 +383,14 @@ export function createPluginManager(
       };
     },
     imports: storage.imports,
+    gitImports: storage.gitImports,
     installImport: (token: string, path: string) =>
       update(
         () => {
-          if (!storage.imports)
+          const imports = storage.imports ?? storage.gitImports;
+          if (!imports)
             throw new Error("Plugin imports require the desktop app");
-          return storage.imports.install(token, path);
+          return imports.install(token, path);
         },
         10_000,
         true,

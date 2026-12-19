@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { BrowserPluginRecord } from "./browser-store";
+import { createPluginStorage } from "./storage";
+import type { PluginInfo } from "./types";
+
+const commit = "0123456789abcdef0123456789abcdef01234567";
+const repository = "https://github.com/example-org/plugins";
+const raw = `https://raw.githubusercontent.com/example-org/plugins/${commit}/counter`;
+const code = "export function apply() {}";
+const files: Record<string, string> = {
+  [`${raw}/manifest.json`]: JSON.stringify({
+    id: "example.counter",
+    name: "Counter",
+    apiVersion: 1,
+  }),
+  [`${raw}/plugin.js`]: code,
+};
+const bundled = (): PluginInfo[] => [
+  {
+    manifest: { id: "buzz.channels", name: "Channels", apiVersion: 1 },
+    source: "bundled",
+    enabled: true,
+    revision: "bundled",
+    previous: null,
+    reloadable: false,
+    error: null,
+  },
+];
+
+function memoryRecords() {
+  const rows = new Map<string, BrowserPluginRecord>();
+  return {
+    rows,
+    list: async () => [...rows.values()].map((row) => structuredClone(row)),
+    put: async (row: BrowserPluginRecord) => {
+      rows.set(row.id, structuredClone(row));
+    },
+    delete: async (id: string) => {
+      rows.delete(id);
+    },
+  };
+}
+const fetch = vi.fn(async (url: string | URL | Request) =>
+  String(url) in files
+    ? new Response(files[String(url)])
+    : new Response("", { status: 404 }),
+);
+const open = (records: ReturnType<typeof memoryRecords>) =>
+  createPluginStorage(bundled, { records, fetch: fetch as never });
+const plugin = async (storage: ReturnType<typeof open>) => {
+  const result = await storage.getCatalog();
+  return "catalog" in result
+    ? result.catalog.plugins.find((p) => p.manifest.id === "example.counter")
+    : undefined;
+};
+
+beforeEach(() => {
+  const values = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  });
+  fetch.mockClear();
+});
+afterEach(() => vi.unstubAllGlobals());
+
+it("refuses anything but a public GitHub repository at a full commit before fetching", async () => {
+  const records = memoryRecords();
+  const storage = open(records);
+  expect(storage.imports).toBeUndefined();
+  for (const [source, scope] of [
+    [repository, { commit: commit.slice(0, 12), path: "counter" }],
+    [repository, { path: "counter" }],
+    ["https://example.org/example-org/plugins", { commit, path: "counter" }],
+    [repository, { commit, path: "../counter" }],
+  ] as const)
+    await expect(
+      storage.gitImports?.git(source, "main", undefined, scope),
+    ).rejects.toThrow();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(records.rows.size).toBe(0);
+});
+
+it("installs a pinned plugin disabled, runs it once enabled, keeps it across opens and removes it", async () => {
+  const records = memoryRecords();
+  const storage = open(records);
+  const preview = await storage.gitImports?.git(repository, "main", undefined, {
+    commit,
+    path: "counter",
+  });
+  expect(preview).toMatchObject({
+    source: repository,
+    commit,
+    candidates: [{ path: "counter", manifest: { id: "example.counter" } }],
+  });
+  await storage.gitImports?.install(preview?.token ?? "", "counter");
+  const installed = await plugin(storage);
+  expect(installed).toMatchObject({
+    source: "external",
+    enabled: false,
+    updateSource: { repository, reference: "main", path: "counter", commit },
+  });
+
+  await storage.changePlugin("enable", "example.counter");
+  const enabled = await plugin(storage);
+  expect(enabled?.enabled).toBe(true);
+  await expect(
+    storage.readModule("example.counter", enabled?.revision ?? ""),
+  ).resolves.toBe(code);
+
+  const reopened = open(records);
+  expect(await plugin(reopened)).toMatchObject({ enabled: true });
+  await reopened.changePlugin("remove", "example.counter");
+  expect(await plugin(reopened)).toBeUndefined();
+  expect(records.rows.size).toBe(0);
+});

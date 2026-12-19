@@ -1,4 +1,5 @@
 import type { Context } from "@deepseek-ai/cordis";
+import { isTauri } from "@tauri-apps/api/core";
 import snapshot from "./fixtures/index.json";
 
 export type Media = Readonly<{ url: string; type?: string; caption?: string }>;
@@ -193,12 +194,27 @@ export const bundledIndex: Index = parseIndex(snapshot) ?? {
   plugins: [],
 };
 
+// The browser host can't make plugin requests, and the index is public.
+async function browserRequest() {
+  const response = await fetch(INDEX_URL, {
+    redirect: "error",
+    credentials: "omit",
+    signal: AbortSignal.timeout(8000),
+  });
+  return { status: response.status, body: await response.text() };
+}
+
 export async function loadIndex(
   host: Context["host"] | undefined,
 ): Promise<{ index: Index; live: boolean }> {
   if (!host) return { index: bundledIndex, live: false };
   try {
-    const response = await host.request({ url: INDEX_URL, timeoutMs: 8000 });
+    const response = await host
+      .request({ url: INDEX_URL, timeoutMs: 8000 })
+      .catch((error: unknown) => {
+        if (isTauri()) throw error;
+        return browserRequest();
+      });
     if (response.status !== 200) throw new Error(`index ${response.status}`);
     const index = parseIndex(JSON.parse(response.body));
     if (!index) throw new Error("invalid index");

@@ -189,8 +189,21 @@ export function createViews(
   const usePhase = (slug: string) =>
     useSyncExternalStore(subscribePhase, () => phases.get(slug));
   const desktop = () => isTauri();
+  // The desktop app reviews any listing; another host says which it can.
+  const installable = (listing: Listing) => {
+    if (desktop()) return true;
+    try {
+      return capability?.canRequestInstall?.(sourceOf(listing)) === true;
+    } catch {
+      return false;
+    }
+  };
   const startInstall = async (listing: Listing) => {
-    if (!capability || !desktop() || phases.get(listing.slug) === "review")
+    if (
+      !capability ||
+      !installable(listing) ||
+      phases.get(listing.slug) === "review"
+    )
       return;
     setPhase(listing.slug, "review");
     try {
@@ -331,7 +344,7 @@ export function createViews(
       if (!here) open(listing.slug);
       void startInstall(listing);
     };
-    if (capability && !desktop())
+    if (capability && !installable(listing))
       return size ? null : <DesktopHandoff href={listingLink(listing.slug)} />;
     if (installed && !capability)
       return size ? null : (
@@ -1240,7 +1253,7 @@ export function createViews(
                 />
                 <AddedBadge listing={listing} />
               </div>
-              {capability && !desktop() ? (
+              {capability && !installable(listing) ? (
                 <span className="bm-note">
                   Adding a plugin needs the Buzz desktop app. You can keep
                   browsing here.

@@ -2,9 +2,18 @@ import { LEGACY_PLUGIN_ID, PLUGIN_ID } from "../bundled/docs/links";
 import { migrateAgentFlag } from "./migrate-agent-flag";
 import legacyDefaults from "./legacy-defaults.json";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { RETIRED_PLUGIN_IDS } from "../features/navigation/buzz-links";
+import {
+  type BrowserPluginRecord,
+  type BrowserPluginRecords,
+  createBrowserPluginStore,
+  indexedDbPluginRecords,
+} from "./browser-store";
 import type {
   Catalog,
   CatalogRead,
+  GitImports,
+  PluginInfo,
   StorageResult,
   ManagementAction,
   PluginImports,
@@ -16,8 +25,47 @@ const storageKey = "buzzodz.plugins.v1";
 // settings record because older releases rewrite that record without unknown
 // fields.
 const choicesOnlyKey = "buzzodz.plugins.v1.choices-only";
+// Settings owns this ID now, and older releases still bundle it.
+const PAIRING_ID = "buzz.pairing";
 
-export function createPluginStorage(bundledCatalog: () => Catalog["plugins"]) {
+const installedInfo = (record: BrowserPluginRecord): PluginInfo => ({
+  manifest: record.manifest,
+  source: "external",
+  enabled: record.enabled,
+  revision: record.revision,
+  previous: null,
+  hasSignature: false,
+  publisher: null,
+  reloadable: false,
+  updateSource: record.source,
+  error: null,
+});
+
+export function createPluginStorage(
+  bundledCatalog: () => Catalog["plugins"],
+  {
+    builtIn = [],
+    records = indexedDbPluginRecords(),
+    fetch,
+  }: {
+    /** Host-owned feature IDs, which have no catalog entry but stay reserved. */
+    builtIn?: readonly string[];
+    /** Where the browser keeps the plugins it installed. */
+    records?: BrowserPluginRecords;
+    fetch?: typeof globalThis.fetch;
+  } = {},
+) {
+  const browserStore = desktop
+    ? undefined
+    : createBrowserPluginStore({
+        records,
+        reserved: (id) =>
+          id === PAIRING_ID ||
+          builtIn.includes(id) ||
+          Object.hasOwn(RETIRED_PLUGIN_IDS, id) ||
+          bundledCatalog().some((plugin) => plugin.manifest.id === id),
+        ...(fetch && { fetch }),
+      });
   function webCatalog(reset = false): StorageResult {
     const catalog: Catalog = {
       profile: "browser",
@@ -89,6 +137,20 @@ export function createPluginStorage(bundledCatalog: () => Catalog["plugins"]) {
       if (plugin.manifest.id === "buzz.channels") plugin.enabled = true;
     return { status: "ready", catalog, externalPluginsPaused: false };
   }
+  // Plugins this browser installed follow the bundled ones; a bundled ID wins.
+  async function browserCatalog(reset = false): Promise<StorageResult> {
+    const result = webCatalog(reset);
+    if (result.status !== "ready" || !browserStore) return result;
+    const bundled = new Set(
+      result.catalog.plugins.map((plugin) => plugin.manifest.id),
+    );
+    // A failed read leaves installed plugins out of this catalog, not deleted.
+    const records = await browserStore.list().catch(() => []);
+    for (const record of records)
+      if (!bundled.has(record.id))
+        result.catalog.plugins.push(installedInfo(record));
+    return result;
+  }
   /** `inUse`: plugins running agent work, which an update with no review must not stop.
    * `known`: the key of the last read, answered with `unchanged` while it holds. */
   async function getCatalog(
@@ -96,22 +158,33 @@ export function createPluginStorage(bundledCatalog: () => Catalog["plugins"]) {
     known?: string,
   ): Promise<CatalogRead> {
     if (desktop) return invoke("plugin_catalog", { inUse, known });
-    const result = webCatalog();
+    const result = await browserCatalog();
     const key = JSON.stringify(result);
     return key === known ? { status: "unchanged" } : { ...result, key };
   }
   async function refreshManaged(): Promise<StorageResult> {
-    return desktop ? invoke("plugin_managed_refresh") : webCatalog();
+    return desktop ? invoke("plugin_managed_refresh") : browserCatalog();
   }
   async function changePlugin(
     action: ManagementAction,
     id: string,
   ): Promise<StorageResult> {
     if (desktop) return invoke("plugin_change", { action, id });
-    const result = webCatalog();
+    const result = await browserCatalog();
     if (result.status === "recovery")
       throw new Error("Recover browser settings before editing them");
     const { catalog } = result;
+    const plugin = catalog.plugins.find((p) => p.manifest.id === id);
+    if (browserStore && plugin?.source === "external") {
+      if (action === "remove") await browserStore.remove(id);
+      else if (action === "enable" || action === "disable")
+        await browserStore.setEnabled(id, action === "enable");
+      else
+        throw new Error(
+          "Browser plugins can only be enabled, disabled or removed",
+        );
+      return browserCatalog();
+    }
     if (
       !catalog.plugins.some((p) => p.manifest.id === id) ||
       (action !== "enable" && action !== "disable")
@@ -125,17 +198,17 @@ export function createPluginStorage(bundledCatalog: () => Catalog["plugins"]) {
     };
     enabled[id] = action === "enable";
     localStorage.setItem(storageKey, JSON.stringify({ version: 3, enabled }));
-    return webCatalog();
+    return browserCatalog();
   }
   async function recoverSettings(): Promise<StorageResult> {
     if (desktop) return invoke("plugin_recover");
     const raw = localStorage.getItem(storageKey);
     if (raw !== null)
       localStorage.setItem(`${storageKey}.backup.${Date.now()}`, raw);
-    return webCatalog(true);
+    return browserCatalog(true);
   }
   async function readModule(id: string, revision: string): Promise<string> {
-    if (!desktop) throw new Error("Local plugins require the desktop app");
+    if (browserStore) return browserStore.readModule(id, revision);
     return invoke("plugin_module", { id, revision });
   }
   async function reloadPlugin(id: string): Promise<StorageResult> {
@@ -182,6 +255,15 @@ export function createPluginStorage(bundledCatalog: () => Catalog["plugins"]) {
         discard: (token) => invoke("plugin_import_discard", { token }),
       }
     : undefined;
+  // The browser reads public GitHub plugins at a pinned commit, and nothing else.
+  const gitImports: GitImports | undefined = browserStore && {
+    git: browserStore.git,
+    install: async (token, path) => {
+      await browserStore.install(token, path);
+      return browserCatalog();
+    },
+    discard: browserStore.discard,
+  };
   return {
     getCatalog,
     changePlugin,
@@ -190,12 +272,15 @@ export function createPluginStorage(bundledCatalog: () => Catalog["plugins"]) {
     reloadPlugin,
     refreshManaged,
     imports,
+    gitImports,
   };
 }
 export type PluginStorage = Omit<
   ReturnType<typeof createPluginStorage>,
-  "imports" | "refreshManaged"
+  "imports" | "gitImports" | "refreshManaged"
 > & {
   imports?: PluginImports | undefined;
+  /** Present only in the browser, which installs nothing but pinned GitHub plugins. */
+  gitImports?: GitImports | undefined;
   refreshManaged?: (() => Promise<StorageResult>) | undefined;
 };

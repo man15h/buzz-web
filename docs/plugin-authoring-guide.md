@@ -550,6 +550,16 @@ name when no other built-in group has an exact match, so Enter opens your row;
 the chat stays in the list. A newer query, a change of community, viewer or connection, or
 your plugin stopping aborts the `signal` and stops older rows from opening.
 
+### Whether this host can review an install
+
+Before offering an install button, call the optional
+`ctx.reflect.get("pluginInstaller")?.canRequestInstall?.(source)` with the
+source you would pass to `requestInstall`. It returns `false` where this host
+can't review that install: the browser reviews only public GitHub repositories
+(`https://github.com/<owner>/<repo>`) pinned to a full 40-character `commit`,
+and saves what it installs in that browser. Older hosts don't have it; treat a
+missing method as "the desktop app can, another host can't".
+
 ### Installed plugin artifact hash
 
 The optional `pluginInstaller` service has an optional `getInstallationArtifactHash(id)` capability on newer hosts. It returns only the native SHA-256 recorded for that plugin's catalogued revision. The lookup and subscription read catalog state; neither rehashes the current package file, so an `available` result is not a fresh integrity check. The `PluginInstallationArtifactHash` result type is exported from `@buzz/author`:

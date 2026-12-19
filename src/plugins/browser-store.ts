@@ -1,0 +1,410 @@
+import type { PluginManifest } from "./api";
+import type { GitScope, ImportPreview } from "./types";
+
+// The browser keeps plugins it installed from public GitHub repositories,
+// each pinned to one commit and read from raw.githubusercontent.com. It
+// mirrors the native Git import's checks for an unsigned `plugin.js` beside
+// its `manifest.json`; signed releases, folders and URLs need the desktop app.
+
+export type BrowserPluginRecord = Readonly<{
+  id: string;
+  manifest: PluginManifest;
+  code: string;
+  revision: string;
+  enabled: boolean;
+  source: Readonly<{
+    repository: string;
+    reference: string;
+    path: string;
+    commit: string;
+  }>;
+}>;
+export type BrowserPluginRecords = Readonly<{
+  list(): Promise<BrowserPluginRecord[]>;
+  put(record: BrowserPluginRecord): Promise<void>;
+  delete(id: string): Promise<void>;
+}>;
+
+const DATABASE = "buzzodz.plugins";
+const STORE = "installed";
+const LIMIT = 8 * 1024 * 1024;
+const GITHUB = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)$/;
+const COMMIT = /^[0-9a-f]{40}$/;
+const SEGMENT = /^[A-Za-z0-9._@+-]{1,100}$/;
+const MANIFEST_KEYS = new Set([
+  "id",
+  "name",
+  "apiVersion",
+  "minBuzzVersion",
+  "description",
+  "updates",
+  "discovery",
+  "host",
+]);
+const HOST_KEYS = new Set([
+  "federatedIdentity",
+  "agentHooks",
+  "agentExecution",
+  "agentPromptSections",
+  "commands",
+  "networkOrigins",
+  "processes",
+  "mcp",
+  "files",
+  "fileWrites",
+  "privateFolders",
+  "managedFiles",
+  "publicImages",
+  "publicPages",
+  "secrets",
+  "webhookGateway",
+  "deviceSettingWrites",
+  "agentInstructionReads",
+]);
+const unsupported =
+  "This browser installs only plugins from public GitHub repositories pinned to a full commit; use the Buzz desktop app for other sources.";
+
+/** Whether the browser can install a Git source: a public GitHub repository at a full commit. */
+export function browserGitSource(
+  repository: string,
+  commit: string | undefined,
+  path = ".",
+) {
+  const match = GITHUB.exec(repository);
+  if (!match || !commit || !COMMIT.test(commit)) return null;
+  const segments = path === "." ? [] : path.split("/");
+  if (
+    segments.length > 8 ||
+    segments.some(
+      (segment) =>
+        segment === "." || segment === ".." || !SEGMENT.test(segment),
+    )
+  )
+    return null;
+  const [, owner = "", repo = ""] = match;
+  const name = repo.replace(/\.git$/, "");
+  if (
+    [owner, name].some((part) => part === "" || part === "." || part === "..")
+  )
+    return null;
+  const parts = [owner, name, commit, ...segments];
+  return {
+    path,
+    base: `https://raw.githubusercontent.com/${parts.map(encodeURIComponent).join("/")}`,
+  };
+}
+
+/** Records in IndexedDB; none when the browser has no IndexedDB. A failed read rejects. */
+export function indexedDbPluginRecords(
+  factory: IDBFactory | undefined = globalThis.indexedDB,
+): BrowserPluginRecords {
+  let opening: Promise<IDBDatabase> | undefined;
+  function database() {
+    if (!factory)
+      return Promise.reject(new Error("This browser can't store plugins"));
+    if (!opening) {
+      const attempt = new Promise<IDBDatabase>((resolve, reject) => {
+        const request = factory.open(DATABASE, 1);
+        request.onupgradeneeded = () =>
+          request.result.createObjectStore(STORE, { keyPath: "id" });
+        request.onsuccess = () => {
+          const db = request.result;
+          // A closed connection is reopened on the next use.
+          const forget = () => {
+            if (opening === attempt) opening = undefined;
+          };
+          db.onclose = forget;
+          db.onversionchange = () => {
+            forget();
+            db.close();
+          };
+          resolve(db);
+        };
+        request.onerror = () => reject(request.error);
+        request.onblocked = () =>
+          reject(new Error("Plugin storage is open in an older tab"));
+      });
+      opening = attempt;
+      void attempt.catch(() => {
+        if (opening === attempt) opening = undefined;
+      });
+    }
+    return opening;
+  }
+  async function run<T>(
+    mode: IDBTransactionMode,
+    use: (store: IDBObjectStore) => IDBRequest<T>,
+  ): Promise<T> {
+    const db = await database();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, mode);
+      const request = use(tx.objectStore(STORE));
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () =>
+        reject(tx.error ?? new Error("Plugin storage write aborted"));
+    });
+  }
+  return {
+    list: async () =>
+      factory
+        ? run<BrowserPluginRecord[]>("readonly", (store) => store.getAll())
+        : [],
+    put: (record) =>
+      run("readwrite", (store) => store.put(record)).then(() => {}),
+    delete: (id) =>
+      run("readwrite", (store) => store.delete(id)).then(() => {}),
+  };
+}
+
+const bytes = (value: string) => new TextEncoder().encode(value).length;
+const text = (value: unknown, max: number): value is string =>
+  typeof value === "string" && value.trim() !== "" && bytes(value) <= max;
+
+// Mirrors `valid_id` in the plugin manager.
+const validId = (id: unknown): id is string =>
+  typeof id === "string" &&
+  id.length <= 80 &&
+  /^[a-z][a-z0-9.-]*$/.test(id) &&
+  id.split(/[.-]/).every(Boolean);
+
+function release(version: string) {
+  const parts = version.split(".");
+  return (
+    parts.length === 3 &&
+    parts.every((part) => /^(?:0|[1-9][0-9]{0,8})$/.test(part))
+  );
+}
+
+/** The checks `Manifest::validate` makes that don't depend on the native host. */
+function parseManifest(raw: string): PluginManifest {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new Error("manifest.json is not valid JSON");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("manifest.json must be an object");
+  const manifest = value as Record<string, unknown>;
+  const unknown = Object.keys(manifest).find((key) => !MANIFEST_KEYS.has(key));
+  if (unknown) throw new Error(`unknown field \`${unknown}\` in manifest.json`);
+  if (!validId(manifest.id))
+    throw new Error(
+      "Invalid identifier (use lowercase letters, digits, dots or hyphens)",
+    );
+  if (!text(manifest.name, 80))
+    throw new Error("Name must contain 1–80 bytes of text");
+  if (manifest.description !== undefined && !text(manifest.description, 280))
+    throw new Error("Description must contain 1–280 bytes of text");
+  if (manifest.apiVersion !== 1)
+    throw new Error("Only page plugin API version 1 is supported");
+  if (
+    manifest.minBuzzVersion !== undefined &&
+    (typeof manifest.minBuzzVersion !== "string" ||
+      !release(manifest.minBuzzVersion))
+  )
+    throw new Error("minBuzzVersion must be a release version such as 1.2.0");
+  const { updates, discovery, host } = manifest as {
+    updates?: unknown;
+    discovery?: { category?: unknown; tags?: unknown };
+    host?: unknown;
+  };
+  if (
+    updates !== undefined &&
+    (!updates ||
+      typeof updates !== "object" ||
+      Object.keys(updates).join() !== "defaultEnabled" ||
+      typeof (updates as { defaultEnabled: unknown }).defaultEnabled !==
+        "boolean")
+  )
+    throw new Error("Invalid updates declaration");
+  if (discovery !== undefined) {
+    if (!discovery || typeof discovery !== "object")
+      throw new Error("Invalid discovery metadata");
+    if (discovery.category !== undefined && !validId(discovery.category))
+      throw new Error("Invalid discovery category");
+    const tags = discovery.tags ?? [];
+    if (!Array.isArray(tags) || tags.length > 16)
+      throw new Error("Too many discovery tags");
+    const seen = new Set<string>();
+    for (const tag of tags) {
+      if (!text(tag, 80) || /\p{Cc}/u.test(tag))
+        throw new Error(
+          "Discovery tags must contain 1–80 bytes of text without control characters",
+        );
+      const key = tag.trim().split(/\s+/).join(" ").toLowerCase();
+      if (seen.has(key)) throw new Error("Duplicate discovery tag");
+      seen.add(key);
+    }
+  }
+  if (host !== undefined) {
+    if (!host || typeof host !== "object" || Array.isArray(host))
+      throw new Error("Invalid host declaration");
+    const grant = Object.keys(host).find((key) => !HOST_KEYS.has(key));
+    if (grant) throw new Error(`unknown field \`${grant}\` in host`);
+  }
+  return manifest as PluginManifest;
+}
+
+async function sha256(value: string) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+export function createBrowserPluginStore({
+  records,
+  reserved,
+  fetch: request = (input, init) => globalThis.fetch(input, init),
+}: {
+  records: BrowserPluginRecords;
+  /** Bundled, built-in and retired IDs, which an installed plugin can't take. */
+  reserved(id: string): boolean;
+  fetch?: typeof globalThis.fetch;
+}) {
+  const pending = new Map<string, Omit<BrowserPluginRecord, "enabled">>();
+
+  async function read(url: string) {
+    const response = await request(url, {
+      redirect: "error",
+      credentials: "omit",
+    });
+    if (response.status === 404) return null;
+    if (!response.ok)
+      throw new Error(`GitHub answered ${response.status} for ${url}`);
+    const tooLarge = () => new Error("File exceeds its size limit");
+    if (Number(response.headers.get("content-length")) > LIMIT)
+      throw tooLarge();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const reader = response.body?.getReader();
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > LIMIT) {
+        void reader.cancel().catch(() => {});
+        throw tooLarge();
+      }
+      chunks.push(value);
+    }
+    const body = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      body.set(chunk, offset);
+      offset += chunk.length;
+    }
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(body);
+    } catch {
+      throw new Error(`${url.split("/").pop()} must be UTF-8`);
+    }
+  }
+
+  /** Reads the plugin at `scope.path` of `scope.commit`, which the browser can't
+   * check is on `reference`; the source that listed the commit vouches for it. */
+  async function git(
+    repository: string,
+    reference: string,
+    _authorization?: string,
+    scope?: GitScope,
+  ): Promise<ImportPreview> {
+    const located = scope?.follow
+      ? null
+      : browserGitSource(repository, scope?.commit, scope?.path);
+    if (!located || !scope?.commit) throw new Error(unsupported);
+    const { path, base } = located;
+    const manifestText = await read(`${base}/manifest.json`);
+    if (manifestText === null)
+      throw new Error(`This commit has no plugin at ${path}.`);
+    const code = await read(`${base}/plugin.js`);
+    if (code === null) {
+      // A failed probe reads as an unbuilt plugin, the usual case.
+      const signed = await request(`${base}/plugin.artifact.json`, {
+        method: "HEAD",
+        redirect: "error",
+        credentials: "omit",
+      }).then(
+        (response) => response.ok,
+        () => false,
+      );
+      throw new Error(
+        signed
+          ? "This plugin is a signed release, which only the Buzz desktop app can install."
+          : "No built plugin.js beside manifest.json; build the plugin first",
+      );
+    }
+    const manifest = parseManifest(manifestText);
+    if (reserved(manifest.id))
+      throw new Error("Cannot replace a bundled plugin");
+    if (!code.trim()) throw new Error("Plugin module is empty");
+    const artifact = JSON.stringify({ manifest, code });
+    if (bytes(artifact) > LIMIT)
+      throw new Error("Plugin artifact exceeds 8 MiB");
+    const revision = await sha256(artifact);
+    const token = crypto.randomUUID();
+    pending.set(token, {
+      id: manifest.id,
+      manifest,
+      code,
+      revision,
+      source: { repository, reference, path, commit: scope.commit },
+    });
+    return {
+      token,
+      source: repository,
+      commit: scope.commit,
+      candidates: [
+        {
+          path,
+          manifest,
+          revision,
+          publisher: null,
+          readmeRevision: null,
+          iconPngRevision: null,
+          iconJpgRevision: null,
+        },
+      ],
+      warnings: [],
+    };
+  }
+
+  /** Saves a previewed plugin; a new one starts disabled, an update keeps its switch. */
+  async function install(token: string, path: string) {
+    const record = pending.get(token);
+    if (!record || record.source.path !== path)
+      throw new Error("This plugin preview expired; review it again");
+    if (reserved(record.id)) throw new Error("Cannot replace a bundled plugin");
+    const existing = (await records.list()).find(
+      (item) => item.id === record.id,
+    );
+    await records.put({ ...record, enabled: existing?.enabled ?? false });
+    pending.delete(token);
+  }
+
+  return {
+    git,
+    install,
+    discard: async (token: string) => {
+      pending.delete(token);
+    },
+    list: () => records.list(),
+    async setEnabled(id: string, enabled: boolean) {
+      const record = (await records.list()).find((item) => item.id === id);
+      if (!record) throw new Error("This plugin is not installed");
+      await records.put({ ...record, enabled });
+    },
+    remove: (id: string) => records.delete(id),
+    async readModule(id: string, revision: string) {
+      const record = (await records.list()).find((item) => item.id === id);
+      if (!record || record.revision !== revision)
+        throw new Error("This plugin revision is not installed");
+      return record.code;
+    },
+  };
+}
+export type BrowserPluginStore = ReturnType<typeof createBrowserPluginStore>;

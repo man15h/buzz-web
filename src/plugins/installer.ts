@@ -1,4 +1,5 @@
 import { Service, type Context } from "@deepseek-ai/cordis";
+import { browserGitSource } from "./browser-store";
 import type { PluginManager } from "./manager";
 import { resolveOwner } from "./owner";
 import { isIssuedOwner } from "./provenance";
@@ -68,6 +69,11 @@ export type PluginInstaller = Readonly<{
   sources?: readonly ("git" | "url")[];
   /** Opens Settings → Plugins for the user to review; it never installs silently. */
   requestInstall(source: PluginInstallSource): Promise<PluginInstallOutcome>;
+  /**
+   * Whether this host can review an install of `source`: the browser takes only
+   * public GitHub repositories pinned to a full commit. Missing on older hosts.
+   */
+  canRequestInstall?(source: PluginInstallSource): boolean;
   /** Optional desktop capability. Buzz reviews and applies only what the person selects. */
   requestUpdateBatch?:
     | ((
@@ -471,6 +477,7 @@ type InstallHost = Readonly<{
     | "snapshot"
     | "subscribe"
     | "imports"
+    | "gitImports"
     | "installImport"
     | "readCurrentConfiguration"
   >;
@@ -724,8 +731,18 @@ export function createPluginInstallCore({
       : "different";
   };
 
+  const accepts = (source: PluginInstallSource) =>
+    !!plugins.imports ||
+    (!!plugins.gitImports &&
+      !isUrlInstallSource(source) &&
+      !!browserGitSource(source.repository, source.commit, source.path));
+
   return {
     supportsUpdateBatch: !!plugins.imports,
+    canRequestInstall(input: unknown) {
+      const checked = parsePluginInstallSource(input);
+      return !!checked && accepts(checked);
+    },
     async submitUpdateBatch(
       input: readonly UrlPluginUpdateOffer[],
       caller: InstallCaller,
@@ -792,7 +809,7 @@ export function createPluginInstallCore({
       const checked = parsePluginInstallSource(source);
       if (!checked) throw new Error(invalidSource);
       const snapshot = plugins.snapshot();
-      if (!plugins.imports || snapshot.configuration.status !== "ready")
+      if (!accepts(checked) || snapshot.configuration.status !== "ready")
         return "unavailable";
       let admitted: number | undefined;
       let stopWatching: () => void;
@@ -920,6 +937,10 @@ export function createPluginInstallerService(
           return () => void stop();
         },
       });
+    }
+
+    canRequestInstall(source: PluginInstallSource): boolean {
+      return host.core.canRequestInstall(source);
     }
 
     get requestUpdateBatch(): PluginInstaller["requestUpdateBatch"] {

@@ -61,8 +61,9 @@ export function PluginMenu({
   const [showAccess, setShowAccess] = useState(false);
   usePluginReview(!!productDialog && (showAccess || (showSetup && !!setup)));
   if (plugin.source !== "external") return null;
+  // Update checks run through the native imports, which the browser lacks.
   const updates =
-    plugin.updateSource && !("url" in plugin.updateSource)
+    plugins.imports && plugin.updateSource && !("url" in plugin.updateSource)
       ? plugin.manifest.updates
       : undefined;
   const openUpdateChoice = openUpdateSettings && !!updates;

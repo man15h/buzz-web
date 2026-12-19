@@ -269,11 +269,13 @@ const ready = (plugins: PluginInfo[]) =>
 
 function setup({
   imports = {} as object | null,
+  gitImports,
   open = vi.fn(async () => ({ status: "opened" })),
   plugins = [info("example.market", "Market")],
   hostOwned = [],
 }: {
   imports?: object | null;
+  gitImports?: object;
   open?: () => Promise<{ status: string }>;
   plugins?: PluginInfo[];
   hostOwned?: PluginInfo["manifest"][];
@@ -282,6 +284,7 @@ function setup({
   const managerListeners = new Set<() => void>();
   const manager = {
     imports: imports ?? undefined,
+    gitImports,
     snapshot: () => ({ configuration, hostOwned, activation: {} }),
     subscribe(listener: () => void) {
       managerListeners.add(listener);
@@ -1620,13 +1623,43 @@ it("stops watching the requester once its request has settled", async () => {
   await next;
 });
 
-it("is unavailable without native imports, before the catalog is ready, or while another request waits", async () => {
+it("is unavailable without native imports or outside the browser's sources, before the catalog is ready, or while another request waits", async () => {
   const none = setup({ imports: null });
   await expect(
     (await none.as("example.market")).requestInstall(base),
   ).resolves.toBe("unavailable");
   expect(none.open).not.toHaveBeenCalled();
   expect(none.requests.snapshot()).toBeUndefined();
+
+  // The browser reviews only public GitHub repositories pinned to a full commit.
+  const browser = setup({ imports: null, gitImports: {} });
+  const market = await browser.as("example.market");
+  const github = {
+    repository: "https://github.com/example-org/plugins",
+    reference: "main",
+    commit,
+  };
+  for (const source of [
+    base,
+    { ...github, commit: undefined },
+    { ...github, commit: "a".repeat(64) },
+    {
+      id: "example.plugin",
+      url: "https://example.org/a.json",
+      sha256: "a".repeat(64),
+    },
+  ]) {
+    expect(market.canRequestInstall?.(source as never)).toBe(false);
+    await expect(market.requestInstall(source as never)).resolves.toBe(
+      "unavailable",
+    );
+  }
+  expect(browser.open).not.toHaveBeenCalled();
+  expect(market.canRequestInstall?.(github)).toBe(true);
+  const accepted = market.requestInstall(github);
+  expect(browser.requests.snapshot()?.source).toEqual(github);
+  settleRequest(browser.requests, "cancelled");
+  await expect(accepted).resolves.toBe("cancelled");
 
   const loading = setup();
   loading.set({ status: "loading" });

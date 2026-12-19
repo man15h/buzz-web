@@ -121,6 +121,7 @@ import { PluginImport } from "./PluginImport";
 import { PluginUpdateFailure, PluginUpdateNoticeMenu } from "./PluginUpdates";
 import { AgentPluginRequests } from "./AgentPluginRequests";
 import {
+  BrowserGitInstallReview,
   ManagedPluginReview,
   matchesInstalledPin,
   searchManagedPlugins,
@@ -3190,6 +3191,25 @@ export function Settings({
                 />
               )}
               {catalog &&
+                installRequest &&
+                installRequests &&
+                !plugins.imports &&
+                plugins.gitImports &&
+                !isUrlInstallSource(installRequest.source) && (
+                  <BrowserGitInstallReview
+                    key={installRequest.id}
+                    plugins={plugins}
+                    catalog={catalog}
+                    busy={busy}
+                    source={installRequest.source}
+                    requester={installRequest.origin.name}
+                    holdReview={installRequests.holdReview}
+                    request={{ ...installRequests, id: installRequest.id }}
+                    returnFocus={() => pluginSection.current}
+                    onOpenInstalled={openInstalledPlugin}
+                  />
+                )}
+              {catalog &&
                 urlLink &&
                 !waitingForLinkedListing &&
                 !addressedProduct?.startsWith("publisher:") && (
@@ -3222,7 +3242,9 @@ export function Settings({
                   onClosed={closePluginImport}
                   actionTarget={pluginImportActions}
                   request={
-                    installRequest && !isUrlInstallSource(installRequest.source)
+                    plugins.imports &&
+                    installRequest &&
+                    !isUrlInstallSource(installRequest.source)
                       ? { ...installRequest, source: installRequest.source }
                       : undefined
                   }
