@@ -840,10 +840,12 @@ test("an installed producer shares policy and OS click navigation, including aft
   await openPluginView(page, "Installed plugins");
   await pluginAction(page, "Notification fixture").click();
   // Disabling settles after the click returns; the browser store reads
-  // IndexedDB first, so wait for the plugin to stop before submitting.
-  await expect(
-    pluginAction(page, "Notification fixture"),
-  ).toHaveAccessibleName(/^Enable /);
+  // IndexedDB first, so wait for the label. The label flips when the new
+  // catalog is accepted, but the plugin's fiber is disposed asynchronously
+  // after that, so the producer can still take a submit for a moment.
+  await expect(pluginAction(page, "Notification fixture")).toHaveAccessibleName(
+    /^Enable /,
+  );
   await expect
     .poll(() =>
       page.evaluate((input) => window.fixtureNotify(input), {
