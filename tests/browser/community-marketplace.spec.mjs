@@ -10,19 +10,23 @@ test.use({
   enabledPlugins: ["buzz.community-marketplace"],
 });
 
-// The live index is unreachable here, so the page shows the index built into
-// this version and says so.
-const unreachableIndex = (page) =>
-  page.route(
-    "https://raw.githubusercontent.com/block/buzz-plugins/index/index.json",
-    (route) => route.abort("connectionfailed"),
-  );
+// GitHub refuses the live index here, so the page shows the index built into
+// this version and says so. Each refusal permits its own console report.
+const indexUrl =
+  "https://raw.githubusercontent.com/block/buzz-plugins/index/index.json";
+const unreachableIndex = (page, app) => {
+  app.report.githubFailures = [];
+  return page.route(indexUrl, (route) => {
+    app.report.githubFailures.push(indexUrl);
+    return route.fulfill({ status: 403, body: "rate limited" });
+  });
+};
 
 test("Community Marketplace opens from the page list, browses the built-in index and offers browser installs", async ({
   page,
   app,
 }) => {
-  await unreachableIndex(page);
+  await unreachableIndex(page, app);
   await open(page, app);
   await openPage(page, "Community Marketplace");
   await expect(
@@ -58,7 +62,7 @@ test("the Add your plugin dialog keeps its actions in view in a short window", a
   page,
   app,
 }) => {
-  await unreachableIndex(page);
+  await unreachableIndex(page, app);
   await open(page, app);
   await openPage(page, "Community Marketplace");
   await page.setViewportSize({ width: 900, height: 400 });
