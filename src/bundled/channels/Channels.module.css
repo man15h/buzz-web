@@ -316,6 +316,15 @@
   padding: var(--space-1) var(--space-2);
   --affordance-panel-hover: var(--affordance-sidebar-hover);
 }
+/* Beside the conversation, cards are groups in one list (globals.css), so
+   only the list's 4px gap sits between them. */
+@media not all and (max-width: 650px) {
+  :global(.shell-workspace)
+    [data-sidebar-cards]
+    .channelSection[data-sidebar-card] {
+    padding-block: 0;
+  }
+}
 /* An unpadded card lets its body sit flush against the card's rounded edges.
    Outer overflow stays visible for drag drop-edge lines; corner clipping lives
    on the body wrapper. Titled cards keep the host's header inset. */
@@ -521,8 +530,8 @@
 }
 .sectionLabel [data-sidebar-group-icon] {
   width: var(--space-5);
-  /* The icon sits in the rows' icon column and the title starts where
-     channel names do: the heading has 2px less inset than a row. */
+  /* The icon sits in the rows' `#` column (the heading has 2px less inset
+     than a row) and the title follows it by the rows' gap. */
   margin-inline: var(--space-half) var(--space-1h);
 }
 .sectionChevron {

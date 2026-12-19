@@ -374,10 +374,23 @@
     --sidebar-bottom-overhang: var(--space-panel-gap);
     margin-block-start: calc(-1 * var(--sidebar-scroll-overhang));
   }
-  /* Sidebar cards on the sheet repaint `--surface-panel`, so their own fills,
-     title actions and nested controls take the card's fill too. */
-  .shell-workspace :where([data-sidebar-cards] [data-sidebar-card]) {
-    --surface-panel: var(--surface-sheet-card);
+  /* Beside the conversation, the sidebar reads as the left pane of one panel:
+     its cards take the sheet's own fill, only the list's 4px gap sits between
+     them (Channels.module.css), and a hairline divides the list from the
+     conversation. The narrow drawer keeps its cards on the window's tint. */
+  @media not all and (max-width: 650px) {
+    .shell-workspace :is(.shell-sidebar, .shell-sidebar-default) {
+      margin-inline-end: 0;
+      padding-inline-end: var(--space-1);
+      border-inline-end: 1px solid var(--border-standard);
+    }
+  }
+  /* The drawer's cards stay cards, so they repaint `--surface-panel` and
+     their title actions and nested controls take the card's fill too. */
+  @media (max-width: 650px) {
+    .shell-workspace :where([data-sidebar-cards] [data-sidebar-card]) {
+      --surface-panel: var(--surface-sheet-card);
+    }
   }
   /* A docked side panel is a second pane on the same sheet, not a card: no gap,
      corners or contour, just a hairline between it and the conversation.
@@ -397,10 +410,6 @@
       border-radius: 0;
       box-shadow: none;
     }
-  }
-  /* The conversation sits on the sheet with no line beneath its header. */
-  .shell-workspace .panel-header {
-    border-block-end-color: transparent;
   }
   .shell-dialog-frame {
     position: absolute;
