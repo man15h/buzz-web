@@ -1147,6 +1147,19 @@ it("shows an agent's picture in the grid and side panel", async () => {
   expect(pictures()).toBe(3);
 });
 
+it("lists the owner's agents elsewhere without the desktop app, and says where agents run when there are none", () => {
+  const view = setup([{ ...agent("Cy", 4), place: "elsewhere" }], {
+    status: "unavailable",
+  });
+  expect(screen.getByRole("gridcell", { name: /Cy/ })).toBeInTheDocument();
+  expect(screen.queryByText("Agents runs in the desktop app")).toBeNull();
+  view.unmount();
+  setup([], { status: "unavailable" });
+  expect(
+    screen.getByText("Agents runs in the desktop app"),
+  ).toBeInTheDocument();
+});
+
 it("keeps name edits inline and lets a failed save retry", async () => {
   const user = userEvent.setup();
   const picture = "https://old.example/media/a.png";

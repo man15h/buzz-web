@@ -695,7 +695,9 @@ export function AgentsPage({
   );
 
   const yours = (() => {
-    if (snapshot.status === "unavailable")
+    // Without the desktop app, the owner's agents on other devices and hosted
+    // ones still list from their records.
+    if (snapshot.status === "unavailable" && !snapshot.agents.length)
       return (
         <EmptyState
           icon="✦"
