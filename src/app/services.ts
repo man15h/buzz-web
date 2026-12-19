@@ -234,11 +234,7 @@ export function createServices() {
         ? connectWebTransport(webIdentity.ready)
         : undefined,
     localActivity.reader,
-    identity
-      ? verifyNativeStored
-      : webIdentity
-        ? verifyWebStored
-        : undefined,
+    identity ? verifyNativeStored : webIdentity ? verifyWebStored : undefined,
     identity ? askAgain : undefined,
     unread.quietAgents,
     unread.shadowReports,

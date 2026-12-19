@@ -102,7 +102,8 @@ function base64(text: string) {
 /** The extension signs; its result is only trusted as this viewer's valid event. */
 async function signAs(viewer: string, event: EventTemplate) {
   const signed = eventDto(await extension().signEvent(event));
-  if (signed.pubkey !== viewer) throw new Error("Your Nostr extension changed account");
+  if (signed.pubkey !== viewer)
+    throw new Error("Your Nostr extension changed account");
   return signed;
 }
 
@@ -173,7 +174,10 @@ export async function webRelayRequest(
 const VERIFY_TIMEOUT_MS = 10_000;
 let verifier: Worker | undefined;
 let verifications = 0;
-const pending = new Map<number, (valid: readonly boolean[] | undefined) => void>();
+const pending = new Map<
+  number,
+  (valid: readonly boolean[] | undefined) => void
+>();
 /** The worker failed to load or died: every waiting batch is checked on the
  * page instead, and the next batch starts a new worker. */
 function dropVerifier() {
@@ -330,7 +334,13 @@ export function webRelaySigner(community: string, viewer: string): Signer {
 }
 
 async function webRelayInfo(origin: string, signal?: AbortSignal) {
-  const response = await webRelayRequest(origin, "/", undefined, undefined, signal);
+  const response = await webRelayRequest(
+    origin,
+    "/",
+    undefined,
+    undefined,
+    signal,
+  );
   if (!response.ok) throw new Error("Community discovery failed");
   const info: unknown = await response.json().catch(() => undefined);
   if (!info || typeof info !== "object" || Array.isArray(info))
@@ -357,7 +367,11 @@ function ownEvent(
 }
 
 /** Read state and thread follows, encrypted to self as `browser-host/read-state.mjs` does. */
-function webReadState(origin: string, viewer: string, info: Record<string, unknown>) {
+function webReadState(
+  origin: string,
+  viewer: string,
+  info: Record<string, unknown>,
+) {
   const cipher = selfCipher(viewer);
   const readCommunity = readSnapshotCommunity(info.read_state_snapshot);
   const publish = async (event: RelayEvent, signal: AbortSignal) => {
@@ -382,7 +396,8 @@ function webReadState(origin: string, viewer: string, info: Record<string, unkno
     readState: {
       ...(readCommunity ? { communityId: readCommunity } : {}),
       async decode(events: readonly RelayEvent[], signal: AbortSignal) {
-        if (events.length > 16) throw new Error("Read-state decode capacity exceeded");
+        if (events.length > 16)
+          throw new Error("Read-state decode capacity exceeded");
         const decoded = [];
         for (const event of events) {
           signal.throwIfAborted();
@@ -435,7 +450,13 @@ function webReadState(origin: string, viewer: string, info: Record<string, unkno
         );
       },
       async publish(event: RelayEvent, signal: AbortSignal) {
-        ownEvent(event, viewer, readCoordinate, READ_STATE_EVENT_BYTES, "Invalid read-state event");
+        ownEvent(
+          event,
+          viewer,
+          readCoordinate,
+          READ_STATE_EVENT_BYTES,
+          "Invalid read-state event",
+        );
         await publish(event, signal);
       },
       async decodeFollows(events: readonly RelayEvent[], signal: AbortSignal) {
@@ -489,7 +510,13 @@ function webReadState(origin: string, viewer: string, info: Record<string, unkno
         );
       },
       async publishFollows(event: RelayEvent, signal: AbortSignal) {
-        ownEvent(event, viewer, followCoordinate, READ_STATE_EVENT_BYTES, "Invalid thread-follows event");
+        ownEvent(
+          event,
+          viewer,
+          followCoordinate,
+          READ_STATE_EVENT_BYTES,
+          "Invalid thread-follows event",
+        );
         await publish(event, signal);
       },
     },
@@ -554,15 +581,15 @@ async function openWebDirectMessage(
     tags: [
       ...(adding ? [["h", channel]] : []),
       ...pubkeys.map((pubkey) => ["p", pubkey]),
-      ...(include
-        ? [["history", include === true ? "include" : include]]
-        : []),
+      ...(include ? [["history", include === true ? "include" : include]] : []),
       ["client", crypto.randomUUID()],
     ],
   });
   signal.throwIfAborted();
-  const response = await admitSignedRequest(origin, viewer, () =>
-    webRelayRequest(origin, "/events", viewer, event, signal),
+  const response = await admitSignedRequest(
+    origin,
+    viewer,
+    () => webRelayRequest(origin, "/events", viewer, event, signal),
     signal,
   );
   if (!response.ok) throw new Error((await readApiFailure(response)).error);
@@ -590,7 +617,10 @@ async function openWebDirectMessage(
  * extension. Desktop-only capabilities (local agents, project git,
  * workflows, channel kits) are absent, so their features stay hidden. */
 export function connectWebTransport(viewer: Promise<string>) {
-  return async (community: string, signal?: AbortSignal): Promise<ReadTransport> => {
+  return async (
+    community: string,
+    signal?: AbortSignal,
+  ): Promise<ReadTransport> => {
     const origin = communityDestination(community).url;
     const self = await viewer;
     const info = await webRelayInfo(origin, signal);
@@ -619,7 +649,8 @@ export function connectWebTransport(viewer: Promise<string>) {
         ? {
             activityApi: {
               request: (path: string, body: unknown, signal: AbortSignal) => {
-                const signed = body === undefined ? undefined : intentBody(body);
+                const signed =
+                  body === undefined ? undefined : intentBody(body);
                 if (body !== undefined && !signed)
                   return Promise.reject(
                     new Error("Read state intents are malformed"),
@@ -665,7 +696,9 @@ export function connectWebTransport(viewer: Promise<string>) {
           "background",
         );
       },
-      ...(extensions.includes("nip-cl") ? { channelIdentity: true as const } : {}),
+      ...(extensions.includes("nip-cl")
+        ? { channelIdentity: true as const }
+        : {}),
       ...(extensions.includes(MEMBERSHIP_AUTHORITY_EXTENSION)
         ? { membershipAuthority: true as const }
         : {}),

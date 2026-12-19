@@ -11,7 +11,11 @@ export function verifyClaims(claims: readonly SignatureClaim[]) {
   return claims.map(({ id, pubkey, sig }) => {
     if (!hex(id, 64) || !hex(pubkey, 64) || !hex(sig, 128)) return false;
     try {
-      return schnorr.verify(hexToBytes(sig), hexToBytes(id), hexToBytes(pubkey));
+      return schnorr.verify(
+        hexToBytes(sig),
+        hexToBytes(id),
+        hexToBytes(pubkey),
+      );
     } catch {
       return false;
     }

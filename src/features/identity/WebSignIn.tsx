@@ -108,7 +108,8 @@ function AllowForGood() {
         <ol className="m-0 pl-5 text-body text-subtle">
           <li>
             Under Confirm, select{" "}
-            <strong className="text-standard">Ask everytime for decrypt</strong>.
+            <strong className="text-standard">Ask everytime for decrypt</strong>
+            .
           </li>
           <li>
             Pick{" "}
