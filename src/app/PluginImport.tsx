@@ -369,6 +369,7 @@ export function PluginImport({
     : undefined;
   const address = useServerAddress(existing?.userOrigin);
   const resetAddress = useEffectEvent((saved: string) => address.set(saved));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: picking another candidate clears the typed address.
   useEffect(() => {
     resetAddress(existing?.userOrigin ?? "");
   }, [candidate?.path, existing?.userOrigin]);

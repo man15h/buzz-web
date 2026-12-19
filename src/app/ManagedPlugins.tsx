@@ -783,9 +783,7 @@ export function ManagedPluginReview({
         manifest={candidate.manifest}
         source={trustSource}
         warn={
-          !updating &&
-          !!trustSource &&
-          outsideSource(trustSource, marketplace)
+          !updating && !!trustSource && outsideSource(trustSource, marketplace)
         }
         address={address}
         disabled={installing}

@@ -2658,9 +2658,10 @@ it("makes entry buttons and clears only for the calling plugin's declared creden
   ).toThrow("running");
   vi.mocked(isTauri).mockReturnValue(false);
   const other = await start("example.two", ["api"]);
-  expect(() =>
-    other.secrets.entryButton("api", { label: "Connect", onResult }),
-  ).toThrow("desktop");
+  // The browser keeps its own credentials, so it makes a button too.
+  expect(
+    other.secrets.entryButton("api", { label: "Connect", onResult }).props,
+  ).toMatchObject({ label: "Connect" });
   expect(invoke).toHaveBeenCalledTimes(2);
 });
 
