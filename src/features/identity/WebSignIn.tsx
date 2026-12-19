@@ -1,9 +1,11 @@
 import {
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { launchVisible, setLaunchReady } from "../../app/launch";
 import { communityDestination } from "../communities/destination";
 import { nostrExtension } from "../relay/web";
 import {
@@ -167,14 +169,25 @@ export function WebSignIn({
     };
   }, [identity]);
 
-  // Join or select the community once communities knows the viewer.
+  // Join or select the community once communities knows the viewer. Only
+  // once: after that, switching community is the app's business.
+  const opened = useRef(false);
   useEffect(() => {
-    if (!community || !client.viewer || client.status === "loading") return;
+    if (opened.current || !community || !client.viewer) return;
+    if (client.status === "loading") return;
+    opened.current = true;
     const { id, name } = communityDestination(community);
     if (client.selected === id) return;
     if (client.memberships.some((m) => m.id === id)) communities.select(id);
     else communities.joined({ id, name }, client.profile);
   }, [community, client, communities]);
+
+  // The launch mark covers the window until something is ready to show; the
+  // app clears it once it loads, a sign-in screen has to clear it itself.
+  const showing = !community && step !== "resuming";
+  useEffect(() => {
+    if (showing && launchVisible()) setLaunchReady(true);
+  }, [showing]);
 
   const signIn = async () => {
     const entered = enteredCommunity(url);
