@@ -173,3 +173,5 @@ export type PluginImports = {
   install(token: string, path: string): Promise<StorageResult>;
   discard(token: string): Promise<void>;
 };
+/** The browser's Git import: public GitHub repositories at a full commit only. */
+export type GitImports = Pick<PluginImports, "git" | "install" | "discard">;

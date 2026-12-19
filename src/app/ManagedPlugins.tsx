@@ -22,6 +22,7 @@ import { PreferenceRow } from "../shared/design-system/ui/PreferenceRow";
 import { Switch } from "../shared/design-system/ui/Switch";
 import { gitScope } from "../plugins/git-scope";
 import { installOnly, offeredManaged } from "../plugins/managed";
+import type { GitPluginInstallSource } from "../plugins/installer";
 import type { PluginManager } from "../plugins/manager";
 import type {
   Catalog,
@@ -525,6 +526,8 @@ export function ManagedPluginReview({
   const cancel = useRef<HTMLButtonElement>(null);
   usePluginReview(!!productDialog);
   const imports = plugins.imports;
+  // The browser reviews only Git sources, through its narrower import.
+  const gitImports = imports ?? plugins.gitImports;
   const key = entry && entryKey(entry);
   useEffect(() => holdReview?.(), [holdReview]);
   const [attempt, setAttempt] = useState(0);
@@ -545,12 +548,14 @@ export function ManagedPluginReview({
     : undefined;
   const existing = frozen === undefined ? live : (frozen ?? undefined);
   const discard = (value: string) =>
-    void imports?.discard(value).catch(() => {});
+    void gitImports?.discard(value).catch(() => {});
   const acquire = useEffectEvent(
     async (current: { active: boolean }, wanted: ReviewEntry) => {
-      if (!imports) return;
+      if (!gitImports) return;
       try {
         if ("url" in wanted) {
+          if (!imports)
+            throw new Error("Plugin imports require the desktop app");
           const preview = reviewedUpdate
             ? await imports.url(wanted.url, wanted.sha256, reviewedUpdate)
             : await imports.url(wanted.url, wanted.sha256);
@@ -581,15 +586,17 @@ export function ManagedPluginReview({
         // An update reads the installed plugin's saved folder, as Settings' Update does.
         const signed = folder ? null : await authorizeGit?.(wanted.repository);
         const preview = !folder
-          ? await imports.git(
+          ? await gitImports.git(
               signed?.repository ?? wanted.repository,
               wanted.reference,
               signed?.token,
               ...gitScope(wanted.commit, wanted.path, wanted.follow),
             )
-          : wanted.state === "missing"
-            ? await imports.folder(wanted.folder)
-            : await imports.previewFolder(wanted.id);
+          : !imports
+            ? null
+            : wanted.state === "missing"
+              ? await imports.folder(wanted.folder)
+              : await imports.previewFolder(wanted.id);
         if (!preview) throw new Error("No plugin source found.");
         if (!current.active) {
           discard(preview.token);
@@ -725,7 +732,7 @@ export function ManagedPluginReview({
         return;
       }
       token.current = "";
-      await imports?.discard(value).catch(() => {});
+      await gitImports?.discard(value).catch(() => {});
       if (!alreadyInstalled && enable)
         await plugins.change("enable", wanted.id);
       onInstalled?.(
@@ -1070,6 +1077,155 @@ export function UrlPluginInstallReview({
         if (outcome === "installed") onInstalled?.();
       }}
       onOpen={onOpenInstalled && (() => onOpenInstalled(source.id))}
+      onClose={close}
+    />
+  );
+}
+
+/**
+ * Reviews a plugin's request to install from Git in the browser, which reads
+ * only public GitHub repositories at a pinned commit. The review needs the
+ * plugin's ID, so it reads the commit once before opening.
+ */
+export function BrowserGitInstallReview({
+  plugins,
+  catalog,
+  busy,
+  source,
+  requester,
+  holdReview,
+  request,
+  returnFocus,
+  onOpenInstalled,
+}: {
+  plugins: PluginManager;
+  catalog: Catalog;
+  busy: boolean;
+  source: GitPluginInstallSource;
+  requester: string;
+  holdReview?: (() => () => void) | undefined;
+  /** The plugin's pending request, settled by this review. */
+  request: Readonly<{
+    id: number;
+    claim(id: number): boolean;
+    confirm(id: number): () => void;
+    settle(id: number, outcome: "installed" | "updated"): void;
+    end(id: number): void;
+  }>;
+  returnFocus: () => HTMLElement | null;
+  /** Shows the installed plugin when a different source already holds it. */
+  onOpenInstalled?: ((id: string) => void) | undefined;
+}) {
+  const gitImports = plugins.gitImports;
+  const [claimed, setClaimed] = useState(false);
+  const [closed, setClosed] = useState(false);
+  const [found, setFound] = useState<{ id: string } | { error: string }>();
+  const mounted = useRef(false);
+  // Held from the first read, so the review never starts unheld.
+  useEffect(() => holdReview?.(), [holdReview]);
+  const claimOnce = useEffectEvent(() => {
+    if (!claimed && request.claim(request.id)) setClaimed(true);
+  });
+  const endOnce = useEffectEvent(() => {
+    if (!mounted.current) request.end(request.id);
+  });
+  useEffect(() => {
+    mounted.current = true;
+    claimOnce();
+    return () => {
+      mounted.current = false;
+      queueMicrotask(endOnce);
+    };
+  }, []);
+  useEffect(() => {
+    if (!claimed || !gitImports) return;
+    const current = { active: true };
+    gitImports
+      .git(
+        source.repository,
+        source.reference,
+        undefined,
+        ...gitScope(source.commit, source.path),
+      )
+      .then((preview) => {
+        if (!preview) throw new Error("No plugin source found.");
+        void gitImports.discard(preview.token).catch(() => {});
+        const id = preview.candidates[0]?.manifest.id;
+        if (!id) throw new Error("No plugin source found.");
+        if (current.active) setFound({ id });
+      })
+      .catch((reason: unknown) => {
+        if (current.active)
+          setFound({
+            error: reason instanceof Error ? reason.message : String(reason),
+          });
+      });
+    return () => {
+      current.active = false;
+    };
+  }, [claimed, gitImports, source]);
+  if (!claimed || closed || !gitImports) return null;
+  const close = () => {
+    setClosed(true);
+    request.end(request.id);
+  };
+  if (!found || "error" in found)
+    return (
+      <Dialog
+        open
+        onOpenChange={(next) => {
+          if (!next) close();
+        }}
+        title="Review plugin"
+        size="compact"
+        dismissOnOutsideClick
+        finalFocus={returnFocus}
+        actions={<Button onClick={close}>Close</Button>}
+      >
+        {found ? (
+          <p role="alert" className="error break-words">
+            {found.error}
+          </p>
+        ) : (
+          <p role="status">Reading the plugin at the pinned commit…</p>
+        )}
+      </Dialog>
+    );
+  const path = source.path ?? ".";
+  const current = catalog.plugins.find(
+    (plugin) => plugin.manifest.id === found.id,
+  );
+  const saved = current?.updateSource;
+  const conflict =
+    current?.source !== "external" ||
+    (saved &&
+      "repository" in saved &&
+      saved.repository === source.repository &&
+      saved.path === path)
+      ? undefined
+      : `Requested by ${requester}. ${current.manifest.name} is already installed from ${
+          saved && "repository" in saved ? saved.repository : "another source"
+        }; remove it first to install it from ${source.repository}.`;
+  return (
+    <ManagedPluginReview
+      plugins={plugins}
+      catalog={catalog}
+      busy={busy}
+      source={requester}
+      entry={{
+        id: found.id,
+        repository: source.repository,
+        reference: source.reference,
+        commit: source.commit ?? "",
+        path,
+        state: current ? "outdated" : "missing",
+      }}
+      requestedBy={{ name: requester, reason: "" }}
+      refusal={conflict}
+      confirm={() => request.confirm(request.id)}
+      returnFocus={returnFocus}
+      onInstalled={(outcome) => request.settle(request.id, outcome)}
+      onOpen={onOpenInstalled && (() => onOpenInstalled(found.id))}
       onClose={close}
     />
   );

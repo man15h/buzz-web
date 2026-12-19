@@ -197,7 +197,7 @@ type OrgListed = Readonly<{
 /** Installed plugin ids that a bundled plugin replaced; mirrors `RETIRED_INSTALLS`
  * and org.json's `replaces` in the plugin manager. Reads org.json itself because
  * packagers may replace org.ts. */
-const RETIRED_PLUGIN_IDS: Readonly<Record<string, string>> = {
+export const RETIRED_PLUGIN_IDS: Readonly<Record<string, string>> = {
   "xyz.block.community-marketplace": "buzz.community-marketplace",
   ...Object.fromEntries(
     (orgListed as unknown as readonly OrgListed[]).flatMap(

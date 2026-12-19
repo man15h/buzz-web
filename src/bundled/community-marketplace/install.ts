@@ -17,6 +17,8 @@ export type InstallationStatus = "installed" | "absent" | "unavailable";
 
 export type PluginsCapability = Readonly<{
   requestInstall(source: PluginSource): Promise<InstallResult>;
+  /** Whether the host can review this install here; absent on older hosts. */
+  canRequestInstall?(source: PluginSource): boolean;
   getInstallationStatus?(id: string): InstallationStatus;
   subscribeInstallationStatus?(
     id: string,
