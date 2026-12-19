@@ -68,6 +68,24 @@ test("the newest entry per slug wins, deletions are kept, and bad envelopes make
   expect(listing.partial).toBe(true);
 });
 
+test("a decrypt still unanswered when time runs out returns what was read, as partial", async () => {
+  const events = [
+    memory({ slug: "core", profile: "kept" }, 10),
+    memory({ slug: "mem/slow", value: "never" }, 20),
+  ];
+  let calls = 0;
+  const read = webAgentMemories(
+    async () => events,
+    viewer,
+    (from, ciphertext) =>
+      calls++ === 0 ? decrypt(from, ciphertext) : new Promise<string>(() => {}),
+    50,
+  );
+  const listing = await read(agent, new AbortController().signal);
+  expect(listing.entries.map(({ slug }) => slug)).toEqual(["core"]);
+  expect(listing.partial).toBe(true);
+});
+
 test("the viewer's own key is never a memory target", async () => {
   const read = webAgentMemories(async () => [], viewer, decrypt);
   await expect(read(viewer, new AbortController().signal)).rejects.toThrow(
