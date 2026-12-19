@@ -9,6 +9,7 @@ import { createPluginRequests } from "./requests";
 import { providePluginManagement } from "./review-access";
 import { bindPluginInstallation } from "./installation-status";
 import type {
+  InstallOptions,
   StorageResult,
   ConfigurationState,
   ManagementAction,
@@ -384,13 +385,13 @@ export function createPluginManager(
     },
     imports: storage.imports,
     gitImports: storage.gitImports,
-    installImport: (token: string, path: string) =>
+    installImport: (token: string, path: string, options?: InstallOptions) =>
       update(
         () => {
           const imports = storage.imports ?? storage.gitImports;
           if (!imports)
             throw new Error("Plugin imports require the desktop app");
-          return imports.install(token, path);
+          return imports.install(token, path, options);
         },
         10_000,
         true,

@@ -348,7 +348,8 @@ fn apply_one(
     if held(&manager.same_source, id)? {
         return Ok(None);
     }
-    if !prepared.install_if(manager, &source.path, check, forget_roll_back)? {
+    let keep = crate::UserOrigin::Keep;
+    if !prepared.install_if(manager, &source.path, keep, check, forget_roll_back)? {
         return Ok(None);
     }
     eprintln!(

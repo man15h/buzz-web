@@ -20,6 +20,8 @@ export type PluginInfo = {
   readmeRevision?: string | null;
   iconPngRevision?: string | null;
   iconJpgRevision?: string | null;
+  /** The HTTPS origin the user entered at install, under `host.userOrigin`. */
+  userOrigin?: string | null;
 };
 export type PluginRelease = Pick<PluginInfo, "revision" | "publisher">;
 
@@ -170,8 +172,16 @@ export type PluginImports = {
     authorization?: string,
     scope?: GitScope,
   ): Promise<ImportPreview | null>;
-  install(token: string, path: string): Promise<StorageResult>;
+  install(
+    token: string,
+    path: string,
+    options?: InstallOptions,
+  ): Promise<StorageResult>;
   discard(token: string): Promise<void>;
 };
+export type InstallOptions = Readonly<{
+  /** Required when the manifest declares `host.userOrigin`; ignored otherwise. */
+  userOrigin?: string | undefined;
+}>;
 /** The browser's Git import: public GitHub repositories at a full commit only. */
 export type GitImports = Pick<PluginImports, "git" | "install" | "discard">;

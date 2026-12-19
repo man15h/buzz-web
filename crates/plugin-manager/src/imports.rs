@@ -4,7 +4,7 @@ use crate::{
     artifact_from_parts, err, hash, icon_revision,
     managed::{canonical_path, valid_commit, valid_reference},
     prepare_reload_artifact, Catalog, GitSource, InstallSource, Manager, Manifest, Release,
-    ReloadSource, Result, UrlSource, BASE64, LIMIT, MAX_ICON_BYTES, MAX_README_BYTES,
+    ReloadSource, Result, UrlSource, UserOrigin, BASE64, LIMIT, MAX_ICON_BYTES, MAX_README_BYTES,
 };
 use base64::Engine as _;
 use nostr::event::Event;
@@ -166,7 +166,30 @@ impl PreparedImport {
         }
         Ok(self)
     }
+    /// Installs the plugin at `path`, keeping the origin the user entered for
+    /// an earlier install of it.
     pub fn install(&self, manager: &Manager, token: &str, path: &str) -> Result<Catalog> {
+        self.install_entered(manager, token, path, UserOrigin::Keep)
+    }
+    /// [`Self::install`] with `user_origin`, the origin the user entered,
+    /// which replaces the saved one. A plugin that declares `host.userOrigin`
+    /// needs a valid one.
+    pub fn install_with_user_origin(
+        &self,
+        manager: &Manager,
+        token: &str,
+        path: &str,
+        user_origin: Option<&str>,
+    ) -> Result<Catalog> {
+        self.install_entered(manager, token, path, UserOrigin::Entered(user_origin))
+    }
+    fn install_entered(
+        &self,
+        manager: &Manager,
+        token: &str,
+        path: &str,
+        user_origin: UserOrigin<'_>,
+    ) -> Result<Catalog> {
         if token != self.preview.token {
             return Err("This import preview expired. Choose the source again.".into());
         }
@@ -175,6 +198,7 @@ impl PreparedImport {
             self.install_if(
                 manager,
                 path,
+                user_origin,
                 |registry| {
                     self.check_url_baseline(manager, registry, target, review)?;
                     Ok(Some(false)) // Preserve enabled and update-check choices.
@@ -183,12 +207,8 @@ impl PreparedImport {
             )?;
             return manager.catalog();
         }
-        let release = self
-            .artifacts
-            .get(path)
-            .ok_or("Choose a listed plugin folder")?;
-        self.confirm_followed()?;
-        manager.install_artifact(release, self.source(path)?)
+        self.install_if(manager, path, user_origin, |_| Ok(Some(false)), || Ok(()))?;
+        manager.catalog()
     }
     fn confirm_followed(&self) -> Result<()> {
         let Some(followed) = &self.followed else {
@@ -277,6 +297,7 @@ impl PreparedImport {
         &self,
         manager: &Manager,
         path: &str,
+        user_origin: UserOrigin<'_>,
         check: impl FnOnce(&crate::Registry) -> Result<Option<bool>>,
         committed: impl FnOnce() -> Result<()>,
     ) -> Result<bool> {
@@ -285,7 +306,8 @@ impl PreparedImport {
             .get(path)
             .ok_or("Choose a listed plugin folder")?;
         self.confirm_followed()?;
-        manager.install_artifact_if(release, self.source(path)?, check, committed)
+        let source = self.source(path)?;
+        manager.install_artifact_if(release, source, user_origin, check, committed)
     }
     fn source(&self, path: &str) -> Result<Option<InstallSource>> {
         Ok(self

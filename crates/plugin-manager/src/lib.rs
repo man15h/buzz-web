@@ -105,6 +105,10 @@ pub struct HostGrants {
     pub commands: Vec<HostCommand>,
     #[serde(default)]
     pub network_origins: Vec<String>,
+    /// The plugin connects to one HTTPS origin the user enters at install,
+    /// which joins `networkOrigins` for its requests.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub user_origin: bool,
     /// Programs the plugin may start as long-lived processes. Unlike a command,
     /// a process takes stdin and the caller appends its own arguments.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -591,13 +595,7 @@ impl Manifest {
             }
             let mut origins = std::collections::HashSet::new();
             for origin in &host.network_origins {
-                let url = url::Url::parse(origin).map_err(err)?;
-                if url.scheme() != "https"
-                    || !url.username().is_empty()
-                    || url.password().is_some()
-                    || url.origin().ascii_serialization() != *origin
-                    || !origins.insert(origin)
-                {
+                if !valid_https_origin(origin) || !origins.insert(origin) {
                     return Err("Invalid HTTPS origin declaration".into());
                 }
             }
@@ -605,6 +603,16 @@ impl Manifest {
         }
         Ok(())
     }
+}
+/// Whether `origin` is an exact HTTPS origin without userinfo, spelled as its
+/// serialization: no path, not even a trailing `/`.
+pub fn valid_https_origin(origin: &str) -> bool {
+    url::Url::parse(origin).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.origin().ascii_serialization() == origin
+    })
 }
 pub fn valid_id(id: &str) -> Result<()> {
     if id.is_empty()
@@ -1016,6 +1024,8 @@ fn registry_manifest<S: serde::Serializer>(
         host.secrets.clear();
         // Newer than Buzz 1.0.17, which rejects it; kept beside the artifact.
         host.agent_instruction_reads = false;
+        // Older builds reject it too; restored from the artifact.
+        host.user_origin = false;
     }
     saved.serialize(serializer)
 }
@@ -1023,8 +1033,8 @@ fn registry_manifest<S: serde::Serializer>(
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Installed {
     /// Older builds reject the entire registry on an unknown field. Keep
-    /// minBuzzVersion, credential declarations and
-    /// `host.agentInstructionReads` in the original artifact or beside it.
+    /// minBuzzVersion, credential declarations, `host.agentInstructionReads`
+    /// and `host.userOrigin` in the original artifact or beside it.
     #[serde(serialize_with = "registry_manifest")]
     manifest: Manifest,
     current: String,
@@ -1359,6 +1369,9 @@ pub struct PluginInfo {
     pub readme_revision: Option<String>,
     pub icon_png_revision: Option<String>,
     pub icon_jpg_revision: Option<String>,
+    /// The origin the user entered, for an install that declares `host.userOrigin`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_origin: Option<String>,
 }
 
 #[derive(Default, Serialize)]
@@ -1430,7 +1443,8 @@ fn same_source_listed() -> BTreeSet<String> {
     }
     listed
 }
-type CatalogSlots = BTreeMap<String, (String, Vec<secret_slots::SecretSlot>)>;
+/// Per plugin: the revision, its slots and whether it declares `host.userOrigin`.
+type CatalogSlots = BTreeMap<String, (String, Vec<secret_slots::SecretSlot>, bool)>;
 type CatalogAgentEnv = BTreeMap<String, (String, bool)>;
 
 #[derive(Clone)]
@@ -1457,12 +1471,47 @@ pub struct Manager {
     /// Only the current revision per plugin. Never used to authorize a request.
     catalog_agent_env: std::sync::Arc<std::sync::Mutex<CatalogAgentEnv>>,
 }
-/// The `(slot, policy)` pairs a manifest's credential slots authorize.
-fn slot_policies(manifest: &Manifest) -> Vec<(String, String)> {
-    manifest
-        .host
-        .as_ref()
-        .map_or_else(Vec::new, |host| secret_vault::policies(&host.secrets))
+/// The `(slot, policy)` pairs a manifest's credential slots authorize, with
+/// `origin` as the one the user entered.
+fn slot_policies(manifest: &Manifest, origin: Option<&str>) -> Vec<(String, String)> {
+    let mut host = manifest.host.clone().unwrap_or_default();
+    with_user_origin(&mut host, origin);
+    secret_vault::policies(&host.secrets)
+}
+/// `host` as it runs with `origin`, the one the user entered: it joins
+/// `networkOrigins` and replaces `"user"` in slot origins. Without one, a
+/// slot's `"user"` is dropped, and a slot left with no origin allows nothing.
+fn with_user_origin(host: &mut HostGrants, origin: Option<&str>) {
+    if !host.user_origin {
+        return;
+    }
+    if let Some(origin) = origin {
+        if !host.network_origins.iter().any(|declared| declared == origin) {
+            host.network_origins.push(origin.to_owned());
+        }
+    }
+    let user = secret_slots::USER_ORIGIN;
+    for slot in &mut host.secrets {
+        if let Some(at) = slot.origins.iter().position(|o| o == user) {
+            slot.origins.remove(at);
+            if let Some(origin) = origin {
+                if !slot.origins.iter().any(|o| o == origin) {
+                    slot.origins.push(origin.to_owned());
+                }
+            }
+        }
+    }
+}
+const ENTER_USER_ORIGIN: &str = "Enter your server's https address to install this plugin";
+/// What an install does with the origin the user entered for `host.userOrigin`.
+#[derive(Clone, Copy)]
+pub(crate) enum UserOrigin<'a> {
+    /// Updates keep the saved one, which a revision that newly declares the
+    /// grant may lack.
+    Keep,
+    /// The import the user confirmed: what they entered, if anything,
+    /// replaces it. A declaring manifest needs a valid one.
+    Entered(Option<&'a str>),
 }
 /// The plugin home [`Manager::from_env`] opens given `home`: `BUZZODZ_HOME`
 /// when set, so the native app finds the same one.
@@ -1689,20 +1738,22 @@ impl Manager {
         }
     }
     /// Forget `id`'s saved credentials before it gains authority: all of them
-    /// unless it stays enabled, then those whose slot policy `next` changes.
+    /// unless it stays enabled, then those whose slot policy `next` changes,
+    /// with `origin` as the one the user entered.
     fn purge_before(
         &self,
         credentials: &secret_vault::Profile,
         id: &str,
         enabled: bool,
         next: &Manifest,
+        origin: Option<&str>,
     ) -> Result<()> {
         let removing = |error| format!("Couldn't remove saved credentials: {error}");
         if !enabled {
             credentials.forget(Some(id)).map_err(removing)?;
         }
         credentials
-            .authorize(id, &slot_policies(next))
+            .authorize(id, &slot_policies(next, origin))
             .map_err(removing)
     }
     fn lock(&self) -> Result<File> {
@@ -1923,6 +1974,29 @@ impl Manager {
         }
         Ok(())
     }
+    /// The origin the user entered for `host.userOrigin`. Kept per plugin,
+    /// not per revision, so updates keep it; removal deletes it with the
+    /// plugin's artifacts.
+    fn user_origin_path(&self, id: &str) -> PathBuf {
+        self.root.join("artifacts").join(id).join("user-origin")
+    }
+    fn saved_user_origin(&self, id: &str) -> Option<String> {
+        fs::read_to_string(self.user_origin_path(id))
+            .ok()
+            .filter(|origin| valid_https_origin(origin))
+    }
+    /// Writes the origin an install was given, or removes a stale one when its
+    /// manifest no longer declares the grant.
+    fn save_user_origin(&self, id: &str, origin: Option<&str>) -> Result<()> {
+        let path = self.user_origin_path(id);
+        match origin {
+            Some(origin) => atomic_write(&path, origin.as_bytes()),
+            None => match fs::remove_file(path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(err(error)),
+                _ => Ok(()),
+            },
+        }
+    }
     fn save_min_buzz_version(&self, manifest: &Manifest, revision: &str) -> Result<()> {
         // An artifact's revision is its hash, so an existing file is already right.
         if manifest
@@ -1990,24 +2064,32 @@ impl Manager {
         }
         Ok(a)
     }
-    /// Only a network grant can have slots. Read them once per content hash,
-    /// outside the registry and cache locks, rather than on every catalog poll.
+    /// Slots and `host.userOrigin`, which `registry.json` cannot hold. Read
+    /// them once per content hash, outside the registry and cache locks,
+    /// rather than on every catalog poll. `host.userOrigin` alone needs no
+    /// network grant, so every host is read.
     fn restore_slots(&self, id: &str, revision: &str, host: &mut HostGrants) -> Result<()> {
-        if host.network_origins.is_empty() {
-            return Ok(());
-        }
-        if let Some((saved, slots)) = self.catalog_slots.lock().map_err(err)?.get(id) {
+        if let Some((saved, slots, user_origin)) =
+            self.catalog_slots.lock().map_err(err)?.get(id)
+        {
             if saved == revision {
                 host.secrets.clone_from(slots);
+                host.user_origin = *user_origin;
                 return Ok(());
             }
         }
-        let manifest = self.read_artifact(id, revision)?.manifest;
-        host.secrets = manifest.host.unwrap_or_default().secrets;
+        let declared = self
+            .read_artifact(id, revision)?
+            .manifest
+            .host
+            .unwrap_or_default();
+        host.secrets = declared.secrets;
+        host.user_origin = declared.user_origin;
+        let cached = (revision.to_owned(), host.secrets.clone(), host.user_origin);
         self.catalog_slots
             .lock()
             .map_err(err)?
-            .insert(id.to_owned(), (revision.to_owned(), host.secrets.clone()));
+            .insert(id.to_owned(), cached);
         Ok(())
     }
     pub fn external_plugins_paused(&self) -> bool {
@@ -2023,7 +2105,7 @@ impl Manager {
         let declared: Vec<_> = bundled
             .iter()
             .filter(|manifest| bundled_enabled(&registry, &manifest.id))
-            .map(|manifest| (manifest.id.clone(), slot_policies(manifest)))
+            .map(|manifest| (manifest.id.clone(), slot_policies(manifest, None)))
             .collect();
         let recorded = self.credentials().and_then(|credentials| {
             let error = |error| format!("Couldn't check saved credentials: {error}");
@@ -2039,7 +2121,7 @@ impl Manager {
         self.catalog_slots
             .lock()
             .map_err(err)?
-            .retain(|id, (revision, _)| {
+            .retain(|id, (revision, _, _)| {
                 registry
                     .installed
                     .get(id)
@@ -2074,6 +2156,7 @@ impl Manager {
                     readme_revision: None,
                     icon_png_revision: None,
                     icon_jpg_revision: None,
+                    user_origin: None,
                 }
             })
             .collect();
@@ -2108,9 +2191,13 @@ impl Manager {
                 min_buzz_version: self.saved_min_buzz_version(&id, &p.current),
                 ..p.manifest
             };
+            let mut user_origin = None;
             if let Some(host) = &mut manifest.host {
                 if let Err(reason) = self.restore_slots(&id, &p.current, host) {
                     error.get_or_insert(reason);
+                }
+                if host.user_origin {
+                    user_origin = self.saved_user_origin(&id);
                 }
             }
             // The frontend does not load a plugin the catalog reports an error for.
@@ -2138,6 +2225,7 @@ impl Manager {
                 readme_revision: p.readme_revision,
                 icon_png_revision: p.icon_png_revision,
                 icon_jpg_revision: p.icon_jpg_revision,
+                user_origin,
             });
         }
         Ok(Catalog {
@@ -2158,7 +2246,8 @@ impl Manager {
         release: &Release,
         source: Option<InstallSource>,
     ) -> Result<Catalog> {
-        self.install_artifact_if(release, source, |_| Ok(Some(false)), || Ok(()))?;
+        let keep = UserOrigin::Keep;
+        self.install_artifact_if(release, source, keep, |_| Ok(Some(false)), || Ok(()))?;
         self.catalog()
     }
     /// Installs `release` only if `check` allows it given the registry as it is under
@@ -2169,6 +2258,7 @@ impl Manager {
         &self,
         release: &Release,
         source: Option<InstallSource>,
+        user_origin: UserOrigin<'_>,
         check: impl FnOnce(&Registry) -> Result<Option<bool>>,
         committed: impl FnOnce() -> Result<()>,
     ) -> Result<bool> {
@@ -2178,6 +2268,15 @@ impl Manager {
         self.trust().check(release.publisher().as_deref(), &own)?;
         let manifest = artifact.manifest.clone();
         manifest.check_buzz_version(self.buzz_version)?;
+        let declares_origin = manifest.host.as_ref().is_some_and(|host| host.user_origin);
+        let user_origin = match user_origin {
+            UserOrigin::Entered(origin) if declares_origin => {
+                let origin = origin.filter(|origin| valid_https_origin(origin));
+                UserOrigin::Entered(Some(origin.ok_or(ENTER_USER_ORIGIN)?))
+            }
+            UserOrigin::Entered(_) => UserOrigin::Entered(None),
+            UserOrigin::Keep => UserOrigin::Keep,
+        };
         let readme_revision = artifact.readme_revision();
         let icon_png_revision = icon_revision(artifact.icon_png.as_deref());
         let icon_jpg_revision = icon_revision(artifact.icon_jpg.as_deref());
@@ -2201,7 +2300,18 @@ impl Manager {
             }
         }
         let enabled_before = old.is_some_and(|p| p.enabled);
-        self.purge_before(&credentials, &manifest.id, enabled_before, &manifest)?;
+        let origin = match user_origin {
+            UserOrigin::Keep => self.saved_user_origin(&manifest.id),
+            UserOrigin::Entered(origin) => origin.map(str::to_owned),
+        };
+        let origin = origin.as_deref();
+        self.purge_before(
+            &credentials,
+            &manifest.id,
+            enabled_before,
+            &manifest,
+            origin,
+        )?;
         let old = registry.installed.get(&manifest.id);
         let (previous, previous_source) = old.map_or((None, None), |p| {
             if p.current == revision {
@@ -2240,6 +2350,9 @@ impl Manager {
         );
         self.save(&registry)?;
         self.save_agent_env_marker(&artifact.manifest, &revision)?;
+        if let UserOrigin::Entered(origin) = user_origin {
+            self.save_user_origin(&artifact.manifest.id, origin)?;
+        }
         committed()?;
         Ok(true)
     }
@@ -2283,7 +2396,8 @@ impl Manager {
         };
         let authorized = |enabled: bool, manifest: &Manifest| {
             let credentials = credentials.as_ref().map_err(Clone::clone)?;
-            self.purge_before(credentials, id, enabled, manifest)
+            let origin = self.saved_user_origin(id);
+            self.purge_before(credentials, id, enabled, manifest, origin.as_deref())
         };
         let mut incomplete = None;
         {
@@ -2489,7 +2603,8 @@ impl Manager {
                 }
             }
             self.trust().check(release.publisher().as_deref(), &own)?;
-            self.purge_before(&credentials, id, enabled, &manifest)?;
+            let origin = self.saved_user_origin(id);
+            self.purge_before(&credentials, id, enabled, &manifest, origin.as_deref())?;
             let (previous, previous_source) = if plugin.current == revision {
                 (plugin.previous.clone(), plugin.previous_source.clone())
             } else {
@@ -2553,11 +2668,19 @@ impl Manager {
                 .ok_or("Bundled plugin is disabled or unavailable")?;
             return Ok(plugin.manifest.host.unwrap_or_default());
         }
-        Ok(self
+        let mut host = self
             .current_artifact(id, revision)?
             .manifest
             .host
-            .unwrap_or_default())
+            .unwrap_or_default();
+        self.resolve_user_origin(id, &mut host);
+        Ok(host)
+    }
+    /// `host` as plugin `id` runs it, with the origin the user entered.
+    pub(crate) fn resolve_user_origin(&self, id: &str, host: &mut HostGrants) {
+        if host.user_origin {
+            with_user_origin(host, self.saved_user_origin(id).as_deref());
+        }
     }
     fn current_artifact(&self, id: &str, revision: &str) -> Result<Artifact> {
         if self.safe_mode {
@@ -4153,6 +4276,93 @@ mod tests {
     }
 
     #[test]
+    fn an_entered_origin_stays_beside_the_plugin_and_resolves_its_grants() {
+        use secret_vault::Error;
+        let temp = tempfile::tempdir().unwrap();
+        let manager = Manager::open(Some(temp.path().into()), "test", false).unwrap();
+        let source = temp.path().join("build");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("plugin.js"), "export function apply() {}").unwrap();
+        let manifest = serde_json::json!({
+            "id": "example.page", "name": "Example", "apiVersion": 1,
+            "host": {"commands": [], "userOrigin": true, "secrets": [{
+                "id": "api", "label": "API key", "origins": ["user"],
+                "header": "authorization", "scheme": "Bearer"}]}
+        });
+        fs::write(source.join("manifest.json"), manifest.to_string()).unwrap();
+        sign_source(&source);
+        let install = |origin: Option<&str>| {
+            let prepared = crate::imports::prepare_folder(&source).unwrap();
+            let path = prepared.preview.candidates[0].path.clone();
+            prepared.install_with_user_origin(&manager, &prepared.preview.token, &path, origin)
+        };
+        let info = |manager: &Manager| {
+            manager
+                .catalog()
+                .unwrap()
+                .plugins
+                .into_iter()
+                .find(|p| p.manifest.id == "example.page")
+        };
+        for invalid in [
+            None,
+            Some("http://agents.example.org"),
+            Some("https://agents.example.org/api"),
+            Some("https://agents.example.org/"),
+            Some("https://name@agents.example.org"),
+        ] {
+            assert!(install(invalid).is_err(), "{invalid:?}");
+        }
+        assert!(info(&manager).is_none());
+
+        install(Some("https://agents.example.org")).unwrap();
+        let plugin = info(&manager).unwrap();
+        assert!(plugin.manifest.host.as_ref().unwrap().user_origin);
+        assert_eq!(
+            serde_json::to_value(&plugin).unwrap()["userOrigin"],
+            "https://agents.example.org"
+        );
+        // Older builds must still read the registry.
+        let registry = fs::read_to_string(manager.root.join("registry.json")).unwrap();
+        assert!(!registry.contains("userOrigin") && !registry.contains("agents.example.org"));
+        manager.change("enable", "example.page").unwrap();
+        let revision = plugin.revision;
+        let grants = manager.host_grants("example.page", &revision).unwrap();
+        assert_eq!(grants.network_origins, ["https://agents.example.org"]);
+        assert_eq!(grants.secrets[0].origins, ["https://agents.example.org"]);
+
+        // A new server address is a new policy, so the saved credential goes.
+        let vault = test_vault(&manager);
+        let profile = manager.credentials().unwrap();
+        let owner = "a".repeat(64);
+        let slot = |manager: &Manager| {
+            let target = manager.credential_target("example.page", &revision, "api", &owner);
+            target.unwrap().slot
+        };
+        let first = slot(&manager);
+        vault
+            .save(&owner, &profile, "example.page", &first, b"sk-test-DUMMY")
+            .unwrap();
+        assert!(vault.read(&owner, &profile, "example.page", &first).is_ok());
+        install(Some("https://other.example.org")).unwrap();
+        let second = slot(&manager);
+        assert_ne!(second.policy_hash(), first.policy_hash());
+        assert!(matches!(
+            vault.read(&owner, &profile, "example.page", &second),
+            Err(Error::Missing)
+        ));
+
+        // An invalid saved origin adds nothing, and "user" then allows nothing.
+        let saved = manager.user_origin_path("example.page");
+        fs::write(&saved, "https://agents.example.org/").unwrap();
+        assert_eq!(info(&manager).unwrap().user_origin, None);
+        let grants = manager.host_grants("example.page", &revision).unwrap();
+        assert!(grants.network_origins.is_empty() && grants.secrets[0].origins.is_empty());
+        manager.change("remove", "example.page").unwrap();
+        assert!(!saved.exists());
+    }
+
+    #[test]
     fn saved_credentials_never_outlive_the_policy_or_plugin_they_were_saved_for() {
         use secret_vault::Error;
         let temp = tempfile::tempdir().unwrap();
@@ -4290,7 +4500,8 @@ mod tests {
         fs::write(source.join("manifest.json"), manifest.to_string()).unwrap();
         sign_source(&source);
         let declined = super::prepare_artifact(&source).unwrap();
-        let installed = manager.install_artifact_if(&declined, None, |_| Ok(None), || Ok(()));
+        let keep = super::UserOrigin::Keep;
+        let installed = manager.install_artifact_if(&declined, None, keep, |_| Ok(None), || Ok(()));
         assert!(!installed.unwrap());
         super::sign_release(&source, &"02".repeat(32)).unwrap();
         let other_publisher = manager.install(&source).err().unwrap();

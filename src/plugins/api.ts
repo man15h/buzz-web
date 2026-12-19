@@ -47,9 +47,14 @@ export type PluginManifest = Readonly<{
       }>;
     }>[];
     networkOrigins?: readonly string[];
+    /** The plugin connects to one HTTPS origin the user enters at install,
+     * which joins `networkOrigins` for its requests. Only `true` is
+     * accepted; the plugin reads the origin as `host.userOrigin`. */
+    userOrigin?: true;
     /** Credential slots: the value is never in the manifest. Origins must
-     * also be in `networkOrigins`; empty or absent `methods`/`pathPrefixes`
-     * allow every method and path. An empty scheme sends the raw value. */
+     * also be in `networkOrigins`, or be `"user"` for the entered origin
+     * under `userOrigin`; empty or absent `methods`/`pathPrefixes` allow
+     * every method and path. An empty scheme sends the raw value. */
     secrets?: readonly Readonly<{
       id: string;
       label: string;
@@ -176,6 +181,8 @@ declare module "@deepseek-ai/cordis" {
       agentInstructionReads?: boolean;
       /** Derived from an approved `host.processes[].agentEnv` grant in the manifest. */
       agentEnv?: boolean;
+      /** The origin the user entered at install, under `host.userOrigin`. */
+      userOrigin?: string;
     }>;
   }
 }

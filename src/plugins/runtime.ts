@@ -274,6 +274,8 @@ export class PluginRuntime {
           agentInstructionReads:
             entry.plugin.manifest.host?.agentInstructionReads === true,
           agentEnv: grantsAgentEnv(entry.plugin),
+          ...(entry.plugin.manifest.host?.userOrigin === true &&
+            entry.plugin.userOrigin && { userOrigin: entry.plugin.userOrigin }),
         }),
       );
       // The loader runs only the host's own module for a bundled source.

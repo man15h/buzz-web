@@ -456,6 +456,21 @@ export const COMPONENTS: readonly ComponentDefinition[] = [
     composes: [],
   },
   {
+    slug: "callout",
+    name: "Callout",
+    purpose:
+      "Warn about a choice inside a flow, such as a plugin from outside the Community Marketplace.",
+    behavior:
+      "Non-interactive notice with an info icon, a bold title and a short body; announced as a note.",
+    variants: ["warning"],
+    status: "proposed",
+    collection: "components",
+    owner: "Plugins",
+    source: "shared/design-system/ui/Callout.tsx",
+    baseUi: [],
+    composes: [],
+  },
+  {
     slug: "meter",
     name: "Meter",
     purpose: "Show how much of a known capacity is in use.",

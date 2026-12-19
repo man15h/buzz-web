@@ -729,6 +729,7 @@ pub(crate) mod tests {
             readme_revision: None,
             icon_png_revision: None,
             icon_jpg_revision: None,
+            user_origin: None,
         }
     }
     fn git(repository: &str, commit: Option<&str>, path: &str) -> Option<InstallSource> {

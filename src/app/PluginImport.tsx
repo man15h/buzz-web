@@ -36,7 +36,22 @@ import {
 import { gitScope } from "../plugins/git-scope";
 import type { PluginManager } from "../plugins/manager";
 import { samePluginRelease } from "../plugins/same-release";
-import type { Catalog, ImportPreview, PluginInfo } from "../plugins/types";
+import type {
+  Catalog,
+  GitImports,
+  ImportPreview,
+  PluginImports,
+  PluginInfo,
+} from "../plugins/types";
+import {
+  COMMUNITY_MARKETPLACE_ID,
+  FOLDER_SOURCE,
+  gitSourceLabel,
+  installOptions,
+  outsideSource,
+  PluginInstallTrust,
+  useServerAddress,
+} from "./PluginServerAddress";
 
 type ImportCandidate = ImportPreview["candidates"][number];
 import {
@@ -48,6 +63,30 @@ import type { GitPluginSource } from "../features/navigation/targets";
 
 // The native importer has one slot, shared by successive dialogs.
 const importOperations = new WeakMap<object, Promise<void>>();
+// The browser adds public GitHub repositories only; the form offers nothing else.
+const gitOnlyAdapters = new WeakMap<GitImports, PluginImports>();
+function gitOnlyImports(git: GitImports | undefined) {
+  if (!git) return undefined;
+  let adapter = gitOnlyAdapters.get(git);
+  if (!adapter) {
+    const desktopOnly = () =>
+      Promise.reject(new Error("Use the Buzz desktop app for this source."));
+    adapter = {
+      folder: desktopOnly,
+      checkPath: desktopOnly,
+      checkFolder: desktopOnly,
+      previewFolder: desktopOnly,
+      files: desktopOnly,
+      url: desktopOnly,
+      checkGit: desktopOnly,
+      git: git.git,
+      install: git.install,
+      discard: git.discard,
+    };
+    gitOnlyAdapters.set(git, adapter);
+  }
+  return adapter;
+}
 import type {
   PluginInstallOutcome,
   GitPluginInstallRequest,
@@ -214,7 +253,8 @@ export function PluginImport({
     repository: string,
   ) => Promise<{ repository: string; token: string } | null>;
 }) {
-  const imports = plugins.imports;
+  const imports = plugins.imports ?? gitOnlyImports(plugins.gitImports);
+  const gitOnly = !plugins.imports;
   const [open, setOpen] = useState(!!initialGit);
   usePluginReview(!!productDialog && open);
   const [dragging, setDragging] = useState(false);
@@ -228,8 +268,8 @@ export function PluginImport({
   const savedSource =
     recordedSource && "url" in recordedSource ? undefined : recordedSource;
   const checks = useMemo(
-    () => updateChecks ?? sharedPluginUpdateChecks(imports),
-    [updateChecks, imports],
+    () => updateChecks ?? sharedPluginUpdateChecks(plugins.imports),
+    [updateChecks, plugins.imports],
   );
   const checkSnapshot = useSyncExternalStore(checks.subscribe, checks.snapshot);
   const sourceCheck = pluginUpdateCheck(checkSnapshot, currentPlugin);
@@ -327,6 +367,16 @@ export function PluginImport({
   const existing = candidate
     ? reviewExisting.get(candidate.manifest.id)
     : undefined;
+  const address = useServerAddress(existing?.userOrigin);
+  const resetAddress = useEffectEvent((saved: string) => address.set(saved));
+  useEffect(() => {
+    resetAddress(existing?.userOrigin ?? "");
+  }, [candidate?.path, existing?.userOrigin]);
+  const trustSource = preview
+    ? preview.commit
+      ? gitSourceLabel(preview.source)
+      : FOLDER_SOURCE
+    : "";
   const singleReviewTarget = batchReview
     ? batchTargets.length === 1
       ? batchTargets[0]
@@ -831,7 +881,8 @@ export function PluginImport({
     );
     await load(
       async () => {
-        const signed = await authorizeGit?.(repository);
+        // The browser reads public GitHub only, so it signs in nowhere.
+        const signed = gitOnly ? null : await authorizeGit?.(repository);
         const result = signed
           ? await imports.git(
               signed.repository,
@@ -1065,7 +1116,11 @@ export function PluginImport({
         if (targets.length > 1 && current.active) {
           setInstallProgress({ done: index, total: targets.length });
         }
-        const success = await plugins.installImport(preview.token, target.path);
+        // A batch shows no address field; its native refusal names the plugin.
+        const options = installOptions(target.manifest, address);
+        const success = options?.userOrigin
+          ? await plugins.installImport(preview.token, target.path, options)
+          : await plugins.installImport(preview.token, target.path);
         if (!success) {
           const reason =
             plugins.snapshot().error ??
@@ -1523,7 +1578,9 @@ export function PluginImport({
                       blocked ||
                       retired ||
                       existing?.source === "bundled" ||
-                      awaitingDeviceEnv
+                      awaitingDeviceEnv ||
+                      (!!singleReviewTarget &&
+                        !installOptions(singleReviewTarget.manifest, address))
                     }
                     onClick={() => void installCandidate()}
                   >
@@ -1575,7 +1632,7 @@ export function PluginImport({
           <div hidden={!!preview || (!!updateId && !!savedSource)}>
             {(!updateId || !savedSource) && (
               <div className={styles.columns}>
-                {!bound && (
+                {!bound && !gitOnly && (
                   <section
                     aria-label="Add from folder"
                     className={styles.folder}
@@ -1705,10 +1762,9 @@ export function PluginImport({
                       </p>
                     )}
                     <p className="m-0 text-caption text-muted">
-                      HTTPS or SSH; GitHub owner/repository also works. SSH uses
-                      your agent and known hosts. Password prompts and
-                      credential helpers are not used. Buzz git repositories in
-                      this community sign in with your account.
+                      {gitOnly
+                        ? "Public GitHub repositories only; owner/repository also works. For other sources, use the Buzz desktop app."
+                        : "HTTPS or SSH; GitHub owner/repository also works. SSH uses your agent and known hosts. Password prompts and credential helpers are not used. Buzz git repositories in this community sign in with your account."}
                     </p>
                     <div className="justify-self-start">
                       <Button
@@ -1986,14 +2042,30 @@ export function PluginImport({
                   (existing?.source !== "bundled" || loading) &&
                   !conflict &&
                   (!existing || !!updateId || requested) && (
-                    <PluginAccessReview
-                      manifest={singleReviewTarget.manifest}
-                      previousManifest={existing?.manifest}
-                      unchangedTrigger={unchangedTrigger}
-                      onShowUnchanged={() => setShowUnchanged(true)}
-                      deviceEnv={deviceEnv}
-                      onRetryDeviceEnv={onRetryDeviceEnv}
-                    />
+                    <>
+                      <PluginInstallTrust
+                        manifest={singleReviewTarget.manifest}
+                        source={trustSource}
+                        warn={
+                          !existing &&
+                          outsideSource(
+                            trustSource,
+                            bound?.origin.id === COMMUNITY_MARKETPLACE_ID,
+                          )
+                        }
+                        address={address}
+                        disabled={blocked}
+                      />
+                      <PluginAccessReview
+                        manifest={singleReviewTarget.manifest}
+                        previousManifest={existing?.manifest}
+                        unchangedTrigger={unchangedTrigger}
+                        onShowUnchanged={() => setShowUnchanged(true)}
+                        deviceEnv={deviceEnv}
+                        onRetryDeviceEnv={onRetryDeviceEnv}
+                        userOrigin={address.origin}
+                      />
+                    </>
                   )}
                 {reviewing && existing?.source === "bundled" && !loading && (
                   <p className="m-0 text-body-sm">

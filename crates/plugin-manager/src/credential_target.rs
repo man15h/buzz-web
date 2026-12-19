@@ -165,7 +165,7 @@ impl Manager {
         valid_id(id)?;
         valid_id(slot)?;
         let (registry, seen) = self.registry_seen()?;
-        let manifest = if revision == "bundled" {
+        let mut manifest = if revision == "bundled" {
             let enabled = bundled_enabled(&registry, id);
             bundled_manifests_for(self.gateway)
                 .into_iter()
@@ -187,6 +187,10 @@ impl Manager {
             })?
             .manifest
         };
+        // Its policy, and so its saved value, binds the origin the user entered.
+        if let Some(host) = &mut manifest.host {
+            self.resolve_user_origin(id, host);
+        }
         let slot = manifest
             .host
             .iter()

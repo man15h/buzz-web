@@ -41,6 +41,14 @@ import {
 import type { UrlPluginSource } from "../features/navigation/targets";
 import { importLocation, importRollbackWarning } from "./PluginImport";
 import importStyles from "./PluginImport.module.css";
+import {
+  FOLDER_SOURCE,
+  gitSourceLabel,
+  installOptions,
+  outsideSource,
+  PluginInstallTrust,
+  useServerAddress,
+} from "./PluginServerAddress";
 import styles from "./Settings.module.css";
 
 type Authorize = (
@@ -494,11 +502,14 @@ export function ManagedPluginReview({
   onInstalled,
   onOpen,
   onClose,
+  marketplace = false,
 }: {
   plugins: PluginManager;
   catalog: Catalog;
   busy: boolean;
   source: string;
+  /** A Community Marketplace listing asked for it, so no outside-source warning. */
+  marketplace?: boolean | undefined;
   /** The live recommendation; undefined once the policy no longer lists it. */
   entry: ReviewEntry | undefined;
   authorizeGit?: Authorize | undefined;
@@ -669,6 +680,7 @@ export function ManagedPluginReview({
     ? review.preview.candidates.find((item) => item.path === review.path)
     : undefined;
   const updating = !!existing || !!reviewedUpdate;
+  const address = useServerAddress(existing?.userOrigin);
   const reinstall =
     reviewedUpdate && reviewedUpdate.installed.sha256 === reviewedUpdate.sha256;
   const sameRevision = !!candidate && candidate.revision === existing?.revision;
@@ -707,6 +719,8 @@ export function ManagedPluginReview({
       setReview({ status: "error", reason: refusal });
       return;
     }
+    const options = installOptions(candidate.manifest, address);
+    if (!options) return;
     const alreadyInstalled = latest.current.catalog.plugins.some(
       (plugin) => plugin.manifest.id === wanted.id,
     );
@@ -720,7 +734,9 @@ export function ManagedPluginReview({
     const value = review.preview.token;
     const unconfirm = confirm?.();
     try {
-      const success = await plugins.installImport(value, candidate.path);
+      const success = options.userOrigin
+        ? await plugins.installImport(value, candidate.path, options)
+        : await plugins.installImport(value, candidate.path);
       if (!success) {
         setFrozen(undefined);
         setReview({
@@ -754,13 +770,34 @@ export function ManagedPluginReview({
   const busy = installing || managing || !ready;
   const placement = productDialog ? "inline" : undefined;
   const name = candidate?.manifest.name ?? entry?.id ?? "plugin";
+  // A packaged release is hash-pinned by its listing; Git and folders warn.
+  const trustSource =
+    entry && "folder" in entry
+      ? FOLDER_SOURCE
+      : entry && "repository" in entry
+        ? gitSourceLabel(entry.repository)
+        : "";
   const access = candidate && (
-    <PluginAccessReview
-      manifest={candidate.manifest}
-      previousManifest={existing?.manifest}
-      deviceEnv={deviceEnv}
-      onRetryDeviceEnv={onRetryDeviceEnv}
-    />
+    <>
+      <PluginInstallTrust
+        manifest={candidate.manifest}
+        source={trustSource}
+        warn={
+          !updating &&
+          !!trustSource &&
+          outsideSource(trustSource, marketplace)
+        }
+        address={address}
+        disabled={installing}
+      />
+      <PluginAccessReview
+        manifest={candidate.manifest}
+        previousManifest={existing?.manifest}
+        deviceEnv={deviceEnv}
+        onRetryDeviceEnv={onRetryDeviceEnv}
+        userOrigin={address.origin}
+      />
+    </>
   );
   if ((refusal || opened) && !installing)
     return (
@@ -882,7 +919,10 @@ export function ManagedPluginReview({
             <Button
               variant="prominent"
               disabled={
-                busy || existing?.source === "bundled" || awaitingDeviceEnv
+                busy ||
+                existing?.source === "bundled" ||
+                awaitingDeviceEnv ||
+                (!!candidate && !installOptions(candidate.manifest, address))
               }
               loading={installing}
               onClick={() => void install()}
@@ -1097,12 +1137,15 @@ export function BrowserGitInstallReview({
   request,
   returnFocus,
   onOpenInstalled,
+  marketplace = false,
 }: {
   plugins: PluginManager;
   catalog: Catalog;
   busy: boolean;
   source: GitPluginInstallSource;
   requester: string;
+  /** The request came from a Community Marketplace listing. */
+  marketplace?: boolean | undefined;
   holdReview?: (() => () => void) | undefined;
   /** The plugin's pending request, settled by this review. */
   request: Readonly<{
@@ -1221,6 +1264,7 @@ export function BrowserGitInstallReview({
         state: current ? "outdated" : "missing",
       }}
       requestedBy={{ name: requester, reason: "" }}
+      marketplace={marketplace}
       refusal={conflict}
       confirm={() => request.confirm(request.id)}
       returnFocus={returnFocus}

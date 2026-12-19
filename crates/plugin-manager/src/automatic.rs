@@ -258,7 +258,7 @@ fn apply_one(
         Plan::Update => Ok(()),
     };
     Ok(prepared
-        .install_if(manager, path, check, record)?
+        .install_if(manager, path, crate::UserOrigin::Keep, check, record)?
         .then_some(change))
 }
 

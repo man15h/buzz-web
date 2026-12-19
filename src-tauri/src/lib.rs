@@ -655,6 +655,7 @@ async fn plugin_import_install(
     imports: tauri::State<'_, Imports>,
     token: String,
     path: String,
+    user_origin: Option<String>,
 ) -> Result<InstallationResult, String> {
     let imports = imports.inner().clone();
     with_manager(manager, move |m| {
@@ -665,7 +666,7 @@ async fn plugin_import_install(
         pending
             .as_ref()
             .ok_or("This import preview expired. Choose the source again.")?
-            .install(&m, &token, &path)
+            .install_with_user_origin(&m, &token, &path, user_origin.as_deref())
             .map(|catalog| ready(&m, catalog))
     })
     .await
