@@ -29,7 +29,7 @@ test("a signed request only goes to the signed-in community", () => {
     `${RELAY}/api/events?as=someone`,
     `${RELAY}/api/events#x`,
   ])
-    expect(() => signer.request(url, undefined)).toThrow(
+    expect(() => signer.request(url, "{}")).toThrow(
       "Relay request changed community",
     );
   expect(fetch).not.toHaveBeenCalled();
@@ -44,7 +44,7 @@ test("a request to the community carries NIP-98 auth for its exact URL and body"
   const [sent, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
   expect(sent).toBe(url);
   expect(init.method).toBe("POST");
-  const auth = (init.headers as Record<string, string>).Authorization;
+  const auth = (init.headers as Record<string, string>).Authorization ?? "";
   const event = JSON.parse(atob(auth.replace(/^Nostr /, "")));
   expect(event).toMatchObject({ kind: 27235, pubkey: viewer });
   expect(event.tags).toEqual(
