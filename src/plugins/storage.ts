@@ -182,8 +182,7 @@ export function createPluginStorage(
         // Its saved credentials go first, so none outlives the plugin.
         await browserSecrets().clearPlugin(id);
         await browserStore.remove(id);
-      }
-      else if (action === "enable" || action === "disable")
+      } else if (action === "enable" || action === "disable")
         await browserStore.setEnabled(id, action === "enable");
       else
         throw new Error(
