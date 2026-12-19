@@ -206,6 +206,7 @@ export function IdentitySettings({
   community,
   memberships = [],
   landing,
+  signOut,
 }: {
   viewer?: string | undefined;
   identity?: Identity | undefined;
@@ -225,6 +226,8 @@ export function IdentitySettings({
   memberships?: readonly Membership[];
   /** The visit that opened Identity at Community sign-ins. */
   landing?: string | undefined;
+  /** The web build's sign-out: its key lives in a browser extension. */
+  signOut?: (() => void) | undefined;
 }) {
   const land = useLanding(landing, "#community-sign-ins-title");
   const reauthenticator = federatedIdentity ?? builderlabIdentity;
@@ -452,6 +455,14 @@ export function IdentitySettings({
                         </>
                       )}
                     </PrivateKey>
+                  ) : signOut ? (
+                    <div>
+                      <p className="text-label-sm">In your Nostr extension</p>
+                      <p className="text-body-sm text-secondary">
+                        Your private key stays in the extension. It proves this
+                        Buzz ID is yours.
+                      </p>
+                    </div>
                   ) : (
                     <>
                       <div>
@@ -503,6 +514,18 @@ export function IdentitySettings({
                         onClick={() => setSigningOut(true)}
                       >
                         Remove from device
+                      </Button>
+                    </div>
+                  )}
+                  {!identity && signOut && (
+                    <div className={styles.removeKey}>
+                      <p className="text-body-sm text-secondary">
+                        Your extension still trusts this site, so anyone using
+                        this browser can sign back in with one click. To stop
+                        that, remove this site in the extension.
+                      </p>
+                      <Button variant="outline" onClick={signOut}>
+                        Sign out
                       </Button>
                     </div>
                   )}

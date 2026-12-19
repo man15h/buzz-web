@@ -1283,6 +1283,7 @@ function ConnectedAppContent({ services }: { services: AppServices }) {
       adminAccess={services.adminAccess}
       communities={services.communities}
       identity={services.identity}
+      signOut={services.webIdentity?.signOut}
       federatedIdentity={services.federatedIdentity}
       builderlabIdentity={services.firstRunFederatedIdentity}
       appearance={services.appearance}

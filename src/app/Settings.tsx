@@ -1166,6 +1166,7 @@ export function Settings({
   adminAccess,
   communities,
   identity,
+  signOut,
   federatedIdentity,
   builderlabIdentity,
   appearance,
@@ -1203,6 +1204,8 @@ export function Settings({
   adminAccess?: AdminAccessReader;
   communities: Communities;
   identity?: Identity | undefined;
+  /** The web build's sign-out; see `IdentitySettings`. */
+  signOut?: (() => void) | undefined;
   federatedIdentity?: FederatedIdentity | undefined;
   /** The session as the Builderlab plugin's bundled installation, for its account reads. */
   builderlabIdentity?: FederatedIdentity | undefined;
@@ -2964,6 +2967,7 @@ export function Settings({
             key={client.viewer}
             viewer={client.viewer}
             identity={identity}
+            signOut={signOut}
             federatedIdentity={federatedIdentity}
             memberships={client.memberships}
             builderlabIdentity={builderlabIdentity}
