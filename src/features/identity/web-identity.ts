@@ -7,18 +7,26 @@ const HEX = /^[0-9a-f]{64}$/;
  * time and the community it opened. Never a secret. */
 type Saved = { viewer: string; community: string };
 
-function saved(): Saved | undefined {
+/** Signing out drops `viewer` and keeps `community` for the sign-in field. */
+function stored(): Partial<Saved> {
   try {
     const raw = JSON.parse(localStorage.getItem(SAVED) ?? "null");
-    return raw &&
-      typeof raw.viewer === "string" &&
-      HEX.test(raw.viewer) &&
-      typeof raw.community === "string"
-      ? { viewer: raw.viewer, community: raw.community }
-      : undefined;
+    return {
+      viewer:
+        typeof raw?.viewer === "string" && HEX.test(raw.viewer)
+          ? raw.viewer
+          : undefined,
+      community:
+        typeof raw?.community === "string" ? raw.community : undefined,
+    };
   } catch {
-    return undefined;
+    return {};
   }
+}
+
+function saved(): Saved | undefined {
+  const { viewer, community } = stored();
+  return viewer && community !== undefined ? { viewer, community } : undefined;
 }
 
 /** Extensions inject `window.nostr` some time after the page starts. */
@@ -44,7 +52,7 @@ export function createWebIdentity() {
     /** The last community, for the sign-in field. A build's default wins when
      * nothing was saved. */
     community: () =>
-      saved()?.community ?? import.meta.env.VITE_BUZZ_OPEN_RELAY ?? "",
+      stored().community ?? import.meta.env.VITE_BUZZ_OPEN_RELAY ?? "",
     /** Asks the extension for its key. Rejects when it refuses or has none.
      * `remember: false` (an invite not yet claimed) leaves the saved
      * community alone until `remember` is called. */
@@ -73,6 +81,14 @@ export function createWebIdentity() {
     remember(community: string) {
       if (viewer)
         localStorage.setItem(SAVED, JSON.stringify({ viewer, community }));
+    },
+    /** Forgets the viewer and reloads to the sign-in screen, which waits for
+     * a click. The key stays in the extension. */
+    signOut() {
+      const { community } = stored();
+      if (community === undefined) localStorage.removeItem(SAVED);
+      else localStorage.setItem(SAVED, JSON.stringify({ community }));
+      location.reload();
     },
     /** A returning visitor whose extension still answers with the saved key
      * skips the sign-in screen. Never prompts past `ms`. */
