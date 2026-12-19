@@ -1160,7 +1160,9 @@ it("closes Settings back to an addressed Plugins page", async () => {
     },
   } as const;
   void current.navigation.open(target);
-  await screen.findByRole("region", { name: "Plugins" });
+  // The browser now reviews an addressed Git source in a dialog, which leaves
+  // the page under it inert.
+  await screen.findByRole("region", { name: "Plugins", hidden: true });
   await waitFor(() =>
     expect(current.navigation.snapshot().status).toBe("opened"),
   );
@@ -1174,7 +1176,9 @@ it("closes Settings back to an addressed Plugins page", async () => {
     expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
     expect(current.navigation.snapshot().entry.target).toEqual(target);
   });
-  expect(screen.getByRole("region", { name: "Plugins" })).toBeVisible();
+  expect(
+    screen.getByRole("region", { name: "Plugins", hidden: true }),
+  ).toBeVisible();
   expect(current.navigation.snapshot().canGoForward).toBe(false);
   current.navigation.back();
   await waitFor(() =>
