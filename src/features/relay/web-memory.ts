@@ -22,8 +22,13 @@ type Query = (
   signal?: AbortSignal,
 ) => Promise<RelayEvent[]>;
 
-/** JSON.parse, refusing a name repeated in any object, as the desktop's
- * decoder does, so one body never reads two ways. */
+// A UTF-16 surrogate without its pair: text no UTF-8 encoder can write.
+const LONE_SURROGATE =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/** JSON.parse, refusing a name repeated in any object and any string that
+ * isn't well-formed Unicode, as the desktop's decoder does, so one body
+ * never reads two ways. */
 function uniqueJson(text: string): unknown {
   const value: unknown = JSON.parse(text);
   const tokens = text.match(/"(?:[^"\\]|\\.)*"|[{}[\]:,]/g) ?? [];
@@ -33,11 +38,15 @@ function uniqueJson(text: string): unknown {
     if (token === "{") stack.push(new Set());
     else if (token === "[") stack.push(null);
     else if (token === "}" || token === "]") stack.pop();
-    else if (token.startsWith('"') && tokens[i + 1] === ":") {
-      const name = JSON.parse(token) as string;
+    else if (token.startsWith('"')) {
+      const decoded = JSON.parse(token) as string;
+      if (LONE_SURROGATE.test(decoded))
+        throw new Error("Invalid memory Unicode");
+      if (tokens[i + 1] !== ":") continue;
       const names = stack.at(-1);
-      if (!names || names.has(name)) throw new Error("Duplicate memory field");
-      names.add(name);
+      if (!names || names.has(decoded))
+        throw new Error("Duplicate memory field");
+      names.add(decoded);
     }
   }
   return value;
@@ -52,17 +61,21 @@ function single(event: RelayEvent, name: string) {
 /**
  * The browser's copy of the desktop memory read: the NIP-AE entries an agent
  * encrypted to this viewer, decrypted by the extension. The extension keeps
- * the conversation key, so the `d` tag's HMAC of the slug can't be checked
- * here; entries are keyed by their decrypted slug instead, newest first.
+ * the conversation key, so two desktop checks can't run here: the `d` tag's
+ * HMAC of the slug, and the exact re-encryption of the plaintext. Entries are
+ * keyed by their decrypted slug instead, newest first. Like the desktop, a
+ * read that runs out of time returns what it decoded, marked partial.
  */
 export function webAgentMemories(
   query: Query,
   viewer: string,
   decrypt: MemoryDecrypt,
+  /** How long one read may take, the query and every decrypt together. */
+  limitMs = 10_000,
 ): MemoryReader {
   return async (agent, signal, slug, onPage, strong) => {
     if (!memoryAgent(agent, viewer)) throw new Error("Invalid memory target");
-    const bounded = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
+    const expiry = AbortSignal.timeout(limitMs);
     const events = await query(
       [
         {
@@ -73,8 +86,14 @@ export function webAgentMemories(
           ...(strong ? { consistency: "strong" as const } : {}),
         },
       ],
-      bounded,
+      AbortSignal.any([signal, expiry]),
     );
+    const expired = new Promise<undefined>((resolve) => {
+      if (expiry.aborted) resolve(undefined);
+      expiry.addEventListener("abort", () => resolve(undefined), {
+        once: true,
+      });
+    });
     type Head = {
       slug: string;
       body: string | null;
@@ -85,7 +104,11 @@ export function webAgentMemories(
     let partial = events.length >= MEMORY_EVENT_LIMIT;
     let bytes = 0;
     for (const event of events.slice(0, MEMORY_EVENT_LIMIT)) {
-      bounded.throwIfAborted();
+      signal.throwIfAborted();
+      if (expiry.aborted) {
+        partial = true;
+        break;
+      }
       let entry: Head;
       try {
         if (
@@ -96,7 +119,16 @@ export function webAgentMemories(
           event.content.length > 87472
         )
           throw new Error("Invalid memory envelope");
-        const text = await decrypt(agent, event.content);
+        // A decrypt the extension hasn't answered in time ends the read.
+        const text = await Promise.race([
+          decrypt(agent, event.content),
+          expired,
+        ]);
+        signal.throwIfAborted();
+        if (text === undefined) {
+          partial = true;
+          break;
+        }
         const body = uniqueJson(text) as {
           slug?: unknown;
           profile?: unknown;
@@ -118,7 +150,7 @@ export function webAgentMemories(
           createdAt: event.created_at,
         };
       } catch (error) {
-        if (bounded.aborted) throw error;
+        if (signal.aborted) throw error;
         partial = true;
         continue;
       }
