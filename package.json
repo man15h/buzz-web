@@ -11,6 +11,7 @@
     "dev": "vite --force",
     "dev:desktop": "vite --strictPort --force",
     "build": "pnpm typecheck && vite build",
+    "build:web": "BUZZ_WEB=1 pnpm build",
     "preview": "vite preview",
     "author:build": "node scripts/build-author.mjs",
     "buzz-mcp": "vite build --config vite.buzz-mcp.config.ts",

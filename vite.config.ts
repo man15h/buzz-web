@@ -289,6 +289,10 @@ export default defineConfig(async ({ command, mode }) => {
       "import.meta.env.VITE_BUZZ_RELAY_POLICY":
         JSON.stringify(relayPolicy) ?? "undefined",
       "import.meta.env.VITE_BUZZ_LIVE": JSON.stringify(live ? "1" : "0"),
+      // A static web build: sign-in by Nostr extension, no native host.
+      "import.meta.env.VITE_BUZZ_WEB": JSON.stringify(
+        command === "build" && env.BUZZ_WEB === "1" ? "1" : "0",
+      ),
       "import.meta.env.VITE_BUZZ_AGENT_GATEWAY": JSON.stringify(
         gateway ? JSON.stringify(gateway) : "",
       ),
