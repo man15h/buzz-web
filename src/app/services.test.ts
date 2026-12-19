@@ -20,6 +20,12 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
     onmessage = () => {};
   },
 }));
+// The site serves no plugin list here, so the transport fixture below sees only
+// broker and relay traffic (src/plugins/browser-store.test.ts covers the list).
+vi.mock("../plugins/web-policy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/web-policy")>()),
+  fetchWebPolicy: vi.fn(async () => undefined),
+}));
 // Only the plugin module is a fixture. Exercise the real app composition,
 // manager, runtime, Cordis root and community/relay services.
 vi.mock("../bundled", () => ({

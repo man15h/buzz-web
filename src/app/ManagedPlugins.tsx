@@ -788,9 +788,7 @@ export function ManagedPluginReview({
       <PluginInstallTrust
         manifest={candidate.manifest}
         source={trustSource}
-        warn={
-          !updating && !!trustSource && outsideSource(trustSource, vetted)
-        }
+        warn={!updating && !!trustSource && outsideSource(trustSource, vetted)}
         address={address}
         disabled={installing}
       />

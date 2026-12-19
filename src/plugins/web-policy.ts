@@ -15,6 +15,7 @@ import type {
 
 export const WEB_POLICY_PATH = "managed-plugins.json";
 const LIMIT = 256 * 1024;
+const LIST_TIMEOUT = 5_000;
 const ENTRY_KEYS = new Set([
   "id",
   "repository",
@@ -214,7 +215,14 @@ export async function fetchWebPolicy(
 ): Promise<WebPolicy | undefined> {
   const response = await request(
     `${import.meta.env.BASE_URL}${WEB_POLICY_PATH}`,
-    { cache: "no-cache", credentials: "omit", redirect: "error" },
+    {
+      cache: "no-cache",
+      credentials: "omit",
+      redirect: "error",
+      // The catalog waits on this read, so a site that never answers must not
+      // hold the bundled plugins past the manager's own storage timeout.
+      signal: AbortSignal.timeout(LIST_TIMEOUT),
+    },
   );
   if (response.status === 404) return undefined;
   if (!response.ok)
