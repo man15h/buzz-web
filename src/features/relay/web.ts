@@ -43,6 +43,7 @@ import {
 import { readApiFailure } from "./http-admission";
 import { verifyClaims } from "./web-verify";
 import { webAgentActivity } from "./web-observer";
+import { webAttachmentUpload } from "./web-upload";
 import {
   acceptReadStatePublish,
   admitSignedRequest,
@@ -724,6 +725,9 @@ export function connectWebTransport(viewer: Promise<string>) {
         ? { searchFrom: true as const }
         : {}),
       verifiedProfiles: verifiedProfileAuthority(info),
+      uploadAttachment: webAttachmentUpload(origin, (event) =>
+        signAs(self, event),
+      ),
       writer: {
         ...writer,
         kinds: [...nativeWriteKinds, ...(creation ? [9007] : [])],
