@@ -335,3 +335,14 @@
 .cards .sidebar .channelListPage {
   --sidebar-page-inset: var(--sidebar-scroll-overhang, 0px);
 }
+/* Channel list rows (the cards frame) are 32px with no gap. Settings and
+   page lists share the navigation wrapper, not cards, so keep 28px rows. */
+/* biome-ignore lint/correctness/noUnknownPseudoClass: CSS Modules global selector targets the shared navigation row. */
+.cards .sidebar :global(.navigation-item[data-variant="row"]) {
+  min-height: var(--size-control-sm);
+  height: var(--size-control-sm);
+}
+/* biome-ignore lint/correctness/noUnknownPseudoClass: CSS Modules global selector targets the shared navigation row. */
+.cards .sidebar :global(.navigation-section-rows) {
+  gap: 0;
+}

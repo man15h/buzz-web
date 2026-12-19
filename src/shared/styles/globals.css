@@ -384,6 +384,13 @@
       padding-inline-end: var(--space-1);
       border-inline-end: 1px solid var(--border-standard);
     }
+    /* On a backdrop's glass the conversation stays opaque, so the list pane
+       paints the same fill as one block, with no glass between its groups. */
+    .shell-background:has(> .shell-backdrop)
+      .shell-workspace
+      :is(.shell-sidebar, .shell-sidebar-default) {
+      background: var(--surface-panel);
+    }
   }
   /* The drawer's cards stay cards, so they repaint `--surface-panel` and
      their title actions and nested controls take the card's fill too. */
