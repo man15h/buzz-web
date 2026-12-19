@@ -8,7 +8,15 @@ const repository = "https://github.com/example-org/plugins";
 const raw = `https://raw.githubusercontent.com/example-org/plugins/${commit}/counter`;
 const forked = "f".repeat(40);
 const code = "export function apply() {}";
+const entry = { repository, reference: "main", commit, path: "counter" };
+const policy = (plugins: object[]) =>
+  JSON.stringify({ version: 2, source: "Example Org", plugins });
 const files: Record<string, string> = {
+  // The site's plugin list, the browser's only source.
+  "/managed-plugins.json": policy([
+    { id: "example.counter", ...entry },
+    { id: "example.forked", ...entry, commit: forked },
+  ]),
   [`${raw}/manifest.json`]: JSON.stringify({
     id: "example.counter",
     name: "Counter",
@@ -90,8 +98,49 @@ it("refuses anything but a public GitHub repository at a full commit or a refere
     await expect(
       storage.gitImports?.git(source, "main", undefined, scope),
     ).rejects.toThrow();
-  expect(fetch).not.toHaveBeenCalled();
+  expect(
+    fetch.mock.calls.filter(([url]) => String(url).startsWith("https:")),
+  ).toHaveLength(0);
   expect(records.rows.size).toBe(0);
+});
+
+it("installs only what the site's list names, and its automatic entries as it loads", async () => {
+  const records = memoryRecords();
+  const other = "1".repeat(40);
+  await expect(
+    open(records).gitImports?.git(repository, "main", undefined, {
+      commit: other,
+      path: "counter",
+    }),
+  ).rejects.toThrow("plugin list doesn't name");
+  expect(
+    fetch.mock.calls.filter(([url]) => String(url).startsWith("https:")),
+  ).toHaveLength(0);
+
+  files["/managed-plugins.json"] = policy([
+    { id: "example.counter", ...entry, install: "automatic" },
+  ]);
+  try {
+    const storage = open(records);
+    const result = await storage.getCatalog();
+    expect(result).toMatchObject({
+      managed: {
+        status: "ready",
+        source: "Example Org",
+        plugins: [{ id: "example.counter", state: "current" }],
+        automatic: [{ id: "example.counter", action: "installed" }],
+      },
+    });
+    expect(await plugin(storage)).toMatchObject({ enabled: true });
+    // Removed by the person, it is not installed again.
+    await storage.changePlugin("remove", "example.counter");
+    expect(await plugin(open(records))).toBeUndefined();
+  } finally {
+    files["/managed-plugins.json"] = policy([
+      { id: "example.counter", ...entry },
+      { id: "example.forked", ...entry, commit: forked },
+    ]);
+  }
 });
 
 it("refuses a commit that is not on the reference before reading its files", async () => {
@@ -157,25 +206,11 @@ it("installs a pinned plugin disabled, runs it once enabled, keeps it across ope
   expect(records.rows.size).toBe(0);
 });
 
-it("checks the branch head without holding a preview, then updates in place and keeps the switch", async () => {
+it("checks the commit the list pins, not the branch head, then updates in place and keeps the switch", async () => {
   const next = "9".repeat(40);
   const nextRaw = raw.replace(commit, next);
-  const moved: Record<string, string> = {
-    ...files,
-    "https://api.github.com/repos/example-org/plugins/commits/refs/heads/main":
-      next,
-    [`${nextRaw}/manifest.json`]: files[`${raw}/manifest.json`] ?? "",
-    [`${nextRaw}/plugin.js`]: "export function apply() { return 2; }",
-  };
   const records = memoryRecords();
-  const movedFetch = async (url: string | URL | Request) =>
-    String(url) in moved
-      ? new Response(moved[String(url)])
-      : new Response("", { status: 404 });
-  const storage = createPluginStorage(bundled, {
-    records,
-    fetch: movedFetch as never,
-  });
+  const storage = open(records);
   const pinned = await storage.gitImports?.git(repository, "main", undefined, {
     commit,
     path: "counter",
@@ -184,7 +219,28 @@ it("checks the branch head without holding a preview, then updates in place and 
   await storage.changePlugin("enable", "example.counter");
   const installed = await plugin(storage);
 
-  const check = await storage.gitImports?.checkGit(
+  // The host moves the list to a newer commit; the branch has moved further.
+  const moved: Record<string, string> = {
+    ...files,
+    "/managed-plugins.json": policy([
+      { id: "example.counter", ...entry, commit: next },
+    ]),
+    "https://api.github.com/repos/example-org/plugins/commits/refs/heads/main":
+      "8".repeat(40),
+    [`https://api.github.com/repos/example-org/plugins/compare/${next}...refs/heads/main?per_page=1`]:
+      JSON.stringify({ status: "behind", behind_by: 0 }),
+    [`${nextRaw}/manifest.json`]: files[`${raw}/manifest.json`] ?? "",
+    [`${nextRaw}/plugin.js`]: "export function apply() { return 2; }",
+  };
+  const movedFetch = async (url: string | URL | Request) =>
+    String(url) in moved
+      ? new Response(moved[String(url)])
+      : new Response("", { status: 404 });
+  const reopened = createPluginStorage(bundled, {
+    records,
+    fetch: movedFetch as never,
+  });
+  const check = await reopened.gitImports?.checkGit(
     repository,
     "main",
     undefined,
@@ -193,14 +249,17 @@ it("checks the branch head without holding a preview, then updates in place and 
   expect(check?.commit).toBe(next);
   expect(check?.candidates[0]?.revision).not.toBe(installed?.revision);
   await expect(
-    storage.gitImports?.install(check?.token ?? "", "counter"),
+    reopened.gitImports?.install(check?.token ?? "", "counter"),
   ).rejects.toThrow("expired");
 
-  const update = await storage.gitImports?.git(repository, "main", undefined, {
-    path: "counter",
-  });
-  await storage.gitImports?.install(update?.token ?? "", "counter");
-  expect(await plugin(storage)).toMatchObject({
+  const update = await reopened.gitImports?.git(
+    repository,
+    "main",
+    undefined,
+    { path: "counter" },
+  );
+  await reopened.gitImports?.install(update?.token ?? "", "counter");
+  expect(await plugin(reopened)).toMatchObject({
     enabled: true,
     revision: check?.candidates[0]?.revision,
     updateSource: {
@@ -210,4 +269,12 @@ it("checks the branch head without holding a preview, then updates in place and 
       commit: next,
     },
   });
+});
+
+it("refuses to check a source the list does not name", async () => {
+  await expect(
+    open(memoryRecords()).gitImports?.checkGit(repository, "main", undefined, {
+      path: "elsewhere",
+    }),
+  ).rejects.toThrow("plugin list doesn't name");
 });

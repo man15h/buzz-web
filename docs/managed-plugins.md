@@ -5,7 +5,8 @@ recommends by writing one JSON file, `managed-plugins.json`. Buzz offers them in
 **Settings → Plugins**. A version 1 file only recommends: the person using Buzz installs
 and updates each plugin themselves. A [version 2](#version-2-automatic-installs-and-updates)
 file [signed](#signed-policies) by the key the build names can also install plugins and
-keep them at their pins with no prompt. Only the desktop app reads the file.
+keep them at their pins with no prompt. The desktop app reads the file, and so
+does the [web build](#web-build), where it is the only plugin source.
 
 Whoever writes this file is choosing plugin authors for the people who use it. Plugins
 have no sandbox (see [plugins](plugins.md#trust)), so list only authors you trust with
@@ -166,6 +167,33 @@ That writes `managed-plugins.json.sig` beside it. The signature covers the file'
 bytes, so any edit needs a new one. Publish the policy before or with its signature. A
 signature never expires: anyone who can serve an older signed policy can roll Buzz back
 to its pins, but can't pin anything the key never signed.
+
+## Web build
+
+The web build installs only what its site serves at `/managed-plugins.json`, beside
+`index.html`. With the image from `Dockerfile.web`, mount the file read-only at
+`/usr/share/nginx/html/managed-plugins.json`. Without it, the web app has no plugins
+beyond those bundled with Buzz. The browser reads it as the page loads and every few
+minutes after. It has no **Add plugin**, and the Community Marketplace there hands
+other listings to the desktop app: a plugin the file doesn't name at its pinned
+commit is refused, and one installed earlier that it no longer names stops loading.
+
+The schema is the one above, with these differences:
+
+- Entries need a public GitHub repository (`https://github.com/<owner>/<repo>` or
+  `owner/repository`) and a built `plugin.js` at `path`. URL entries are skipped.
+- `userOrigin`, optional, sets the server address of a plugin whose manifest
+  declares `host.userOrigin`. The install review shows it and installs with it. The
+  desktop app rejects this field, so keep a web policy apart from a desktop one.
+- Version 2 automatic entries apply without a signature. The file comes from the
+  site's own origin, the same trust as the app's code: whoever can change it can
+  already change the app. `install: "automatic"` installs and turns a plugin on in
+  each browser as it loads, unless that person removed it there;
+  `update: "automatic"` moves an installed copy to the pin unless the new version
+  asks for different host access.
+
+Everything else, recommendations included, works as on desktop: each person installs
+the recommended plugins they need, in their own browser.
 
 ## Checking a policy
 

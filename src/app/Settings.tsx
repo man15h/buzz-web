@@ -120,7 +120,6 @@ import { DRAFTS_AND_SENT } from "../features/messages/draft-places";
 import type { Catalog, PluginInfo } from "../plugins/types";
 import type { Communities, Membership } from "../features/communities/service";
 import { PluginImport } from "./PluginImport";
-import { COMMUNITY_MARKETPLACE_ID } from "./PluginServerAddress";
 import { PluginUpdateFailure, PluginUpdateNoticeMenu } from "./PluginUpdates";
 import { AgentPluginRequests } from "./AgentPluginRequests";
 import {
@@ -829,7 +828,9 @@ function PluginDetails({
   const offer = listing && installedUpdates.updates.get(plugin.manifest.id);
   const reinstall = listing && installedUpdates.current.get(plugin.manifest.id);
   const managedSource =
-    plugin.source === "external" && plugins.imports ? managed : undefined;
+    plugin.source === "external" && (plugins.imports || plugins.gitImports)
+      ? managed
+      : undefined;
   const managedUpdate = managedSource?.entry.state === "outdated";
   const reviewTrigger = useRef<HTMLButtonElement>(null);
   const [reviewingManaged, setReviewingManaged] = useState(false);
@@ -1987,7 +1988,9 @@ export function Settings({
     !publisherCatalog.unavailable &&
     !publisherCatalog.listings;
   const matchingRecommendations = searchManagedPlugins(
-    plugins.imports && browseActive ? managed : undefined,
+    (plugins.imports || plugins.gitImports) && browseActive
+      ? managed
+      : undefined,
     publisherCatalog.listings,
     marketplaceQuery,
   );
@@ -2011,7 +2014,7 @@ export function Settings({
     catalog?.plugins.map((plugin) => [plugin.manifest.id, plugin]),
   );
   const recommendations =
-    plugins.imports && managed?.status === "ready"
+    (plugins.imports || plugins.gitImports) && managed?.status === "ready"
       ? managed.plugins.filter(
           (entry) =>
             offeredManaged(entry, managed.source) ||
@@ -2805,7 +2808,7 @@ export function Settings({
             <PanelHeaderLabel title="Plugins" icon={<PuzzleIcon size={16} />} />
           }
           actions={
-            (plugins.imports || plugins.gitImports) && catalog ? (
+            plugins.imports && catalog ? (
               <span ref={setPluginImportActions} />
             ) : undefined
           }
@@ -3053,10 +3056,10 @@ export function Settings({
                     id="plugin-settings-title"
                     title="Manage plugins"
                     actions={
-                      (plugins.imports || plugins.gitImports) && catalog ? (
+                      plugins.imports && catalog ? (
                         <>
                           <span ref={setPluginImportActions} />
-                          {plugins.imports && <PluginUpdateNoticeMenu />}
+                          <PluginUpdateNoticeMenu />
                         </>
                       ) : undefined
                     }
@@ -3222,9 +3225,6 @@ export function Settings({
                     busy={busy}
                     source={installRequest.source}
                     requester={installRequest.origin.name}
-                    marketplace={
-                      installRequest.origin.id === COMMUNITY_MARKETPLACE_ID
-                    }
                     holdReview={installRequests.holdReview}
                     request={{ ...installRequests, id: installRequest.id }}
                     returnFocus={() => pluginSection.current}
