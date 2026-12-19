@@ -79,6 +79,7 @@ import {
   verifyNativeStored,
 } from "../features/relay/native";
 import { connectWebTransport, verifyWebStored } from "../features/relay/web";
+import { provideWebCommunities } from "../features/communities/web-api";
 import { createWebIdentity } from "../features/identity/web-identity";
 import { createUpdates } from "../features/updates/updates";
 import { createInstallSchedule } from "../features/updates/schedule";
@@ -197,6 +198,7 @@ export function createServices() {
   // The web build signs in with a Nostr browser extension instead.
   const webIdentity =
     import.meta.env.VITE_BUZZ_WEB === "1" ? createWebIdentity() : undefined;
+  if (webIdentity) provideWebCommunities(webIdentity.viewer);
   const unread = provideUnread(ctx);
   let notificationsRef: NotificationsService | undefined;
   const pendingGateListeners = new Map<

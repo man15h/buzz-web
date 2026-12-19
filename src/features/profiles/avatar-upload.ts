@@ -3,6 +3,8 @@ import { mediaUrl } from "../relay/transport";
 import type { UploadProgress } from "../relay/attachments";
 import { nativeIdentityEnabled } from "../identity/service";
 import { nativeMediaUrl } from "../relay/native";
+import { webMediaUrl } from "../relay/web";
+import { webCommunitiesEnabled } from "../communities/web-api";
 import { connectCommunityTransport } from "../communities/connection";
 import {
   communityDestination,
@@ -45,8 +47,10 @@ export function communityMedia(community: string) {
   const { id, url } = communityDestination(community);
   const proxy = nativeIdentityEnabled()
     ? nativeMediaUrl
-    : (target: string) =>
-        `/api/relay/${encodeURIComponent(id)}/media?url=${encodeURIComponent(target)}`;
+    : webCommunitiesEnabled()
+      ? webMediaUrl
+      : (target: string) =>
+          `/api/relay/${encodeURIComponent(id)}/media?url=${encodeURIComponent(target)}`;
   return (source: string, size?: "small") => mediaUrl(source, proxy, url, size);
 }
 
