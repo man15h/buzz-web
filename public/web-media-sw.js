@@ -11,7 +11,8 @@ const TOKEN_MARGIN_SECONDS = 15;
 // Media reads only: an `<img>`, `<video>`, `<audio>` or the page's own fetch.
 // Never a document or a script, which would run on this app's origin.
 const MEDIA_DESTINATIONS = new Set(["image", "video", "audio", ""]);
-const VARIANT = /\/([0-9a-f]{64})\.(thumb\.webp|emoji\.webp|medium\.webp|large\.webp)$/;
+const VARIANT =
+  /\/([0-9a-f]{64})\.(thumb\.webp|emoji\.webp|medium\.webp|large\.webp)$/;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) =>
@@ -38,7 +39,9 @@ self.addEventListener("message", (event) => {
 async function token(origin) {
   const live = () => {
     const held = tokens.get(origin);
-    return held && held.expires - Date.now() / 1000 > TOKEN_MARGIN_SECONDS ? held : undefined;
+    return held && held.expires - Date.now() / 1000 > TOKEN_MARGIN_SECONDS
+      ? held
+      : undefined;
   };
   if (live()) return live();
   const arrived = new Promise((resolve) => {
