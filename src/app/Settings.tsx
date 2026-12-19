@@ -118,6 +118,7 @@ import { DRAFTS_AND_SENT } from "../features/messages/draft-places";
 import type { Catalog, PluginInfo } from "../plugins/types";
 import type { Communities, Membership } from "../features/communities/service";
 import { PluginImport } from "./PluginImport";
+import { COMMUNITY_MARKETPLACE_ID } from "./PluginServerAddress";
 import { PluginUpdateFailure, PluginUpdateNoticeMenu } from "./PluginUpdates";
 import { AgentPluginRequests } from "./AgentPluginRequests";
 import {
@@ -1192,7 +1193,7 @@ export function Settings({
   onMarketplaceClosed,
   onDeparturePending,
   onUnsavedChange,
-  credentials = isTauri() ? savedCredentials : undefined,
+  credentials = savedCredentials,
 }: {
   agents?: Agents | undefined;
   decisions?: DecisionsService | undefined;
@@ -1232,7 +1233,7 @@ export function Settings({
   onMarketplaceClosed?: () => void;
   onDeparturePending?: (pending: boolean) => void;
   onUnsavedChange?: (unsaved: boolean) => void;
-  /** Saved plugin credentials; only the desktop app has them. */
+  /** Saved plugin credentials: the desktop vault, or this browser's store. */
   credentials?: SavedCredentials | undefined;
 }) {
   useEffect(() => cards.retainVisibility(), [cards]);
@@ -1246,7 +1247,7 @@ export function Settings({
     identity?.subscribe ?? noAccessSubscription,
     identity?.snapshot ?? noIdentity,
   );
-  const viewer =
+  const nativeViewer =
     identityState?.status === "ready" ? identityState.viewer : undefined;
   const linkedPlugin =
     navigation?.target.kind === "settings"
@@ -1294,6 +1295,8 @@ export function Settings({
     communities.subscribe,
     communities.snapshot,
   );
+  // The browser has no native identity; its credentials key on the session.
+  const viewer = isTauri() ? nativeViewer : client.viewer || undefined;
   const selectedCommunity = client.memberships.find(
     (membership) => membership.id === client.selected,
   );
@@ -2787,7 +2790,7 @@ export function Settings({
             <PanelHeaderLabel title="Plugins" icon={<PuzzleIcon size={16} />} />
           }
           actions={
-            plugins.imports && catalog ? (
+            (plugins.imports || plugins.gitImports) && catalog ? (
               <span ref={setPluginImportActions} />
             ) : undefined
           }
@@ -3034,10 +3037,10 @@ export function Settings({
                     id="plugin-settings-title"
                     title="Manage plugins"
                     actions={
-                      plugins.imports && catalog ? (
+                      (plugins.imports || plugins.gitImports) && catalog ? (
                         <>
                           <span ref={setPluginImportActions} />
-                          <PluginUpdateNoticeMenu />
+                          {plugins.imports && <PluginUpdateNoticeMenu />}
                         </>
                       ) : undefined
                     }
@@ -3203,6 +3206,9 @@ export function Settings({
                     busy={busy}
                     source={installRequest.source}
                     requester={installRequest.origin.name}
+                    marketplace={
+                      installRequest.origin.id === COMMUNITY_MARKETPLACE_ID
+                    }
                     holdReview={installRequests.holdReview}
                     request={{ ...installRequests, id: installRequest.id }}
                     returnFocus={() => pluginSection.current}

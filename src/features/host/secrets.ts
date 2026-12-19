@@ -2,6 +2,7 @@ import type { Context } from "@deepseek-ai/cordis";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { PluginManifest } from "../../plugins/api";
+import { browserSecrets } from "./browser-secrets";
 
 export type SecretSlot = NonNullable<
   NonNullable<PluginManifest["host"]>["secrets"]
@@ -24,8 +25,8 @@ export function slotPolicy(slot: SecretSlot) {
 /** The calling plugin, if it is running and declares credential `slot`. */
 export function declaredCredential(ctx: Context, slot: string) {
   const owner = ctx.pluginOwner;
-  if (!owner || !isTauri())
-    throw new Error("Saved credentials require an installed desktop plugin");
+  if (!owner)
+    throw new Error("Saved credentials require an installed plugin");
   if (ctx.fiber.uid === null) throw new Error("This plugin isn’t running");
   if (!owner.secretSlots?.includes(slot))
     throw new Error("This plugin doesn’t declare that credential");
@@ -43,35 +44,55 @@ export type StatusInvalidated =
   | Readonly<{ scope: "viewer"; viewer: string }>;
 
 /** The main window's saved-credential actions. Values never pass through
- * here: native opens its own isolated form to take one. */
+ * here: native opens its own isolated form to take one. The browser keeps
+ * its own, entered in a form on this page (`browser-secrets.ts`). */
 export const savedCredentials = {
   /** With `viewer`, native refuses unless that is still the identity. */
   status: ({ viewer, ...target }: Slot & { viewer?: string }) =>
-    invoke<SecretStatus>(
-      "plugin_host_secret_status",
-      viewer === undefined ? target : { ...target, viewer },
-    ),
+    isTauri()
+      ? invoke<SecretStatus>(
+          "plugin_host_secret_status",
+          viewer === undefined ? target : { ...target, viewer },
+        )
+      : browserSecrets().status(
+          viewer === undefined ? target : { ...target, viewer },
+        ),
   /** Opens the native credential form and settles once it ends, or focuses
    * the one already open. */
   open: (target: Slot) =>
-    invoke<EntryOutcome>("plugin_host_secret_open_entry", target),
+    isTauri()
+      ? invoke<EntryOutcome>("plugin_host_secret_open_entry", target)
+      : browserSecrets().open(target),
   /** Opens a new native credential form and settles once it is saved or
    * cancelled; a form already open refuses. */
   requestEntry: (target: Slot) =>
-    invoke<"saved" | "cancelled">("plugin_host_secret_request_entry", target),
-  clear: (target: Slot) => invoke<void>("plugin_host_secret_clear", target),
+    isTauri()
+      ? invoke<"saved" | "cancelled">(
+          "plugin_host_secret_request_entry",
+          target,
+        )
+      : browserSecrets().requestEntry(target),
+  clear: (target: Slot) =>
+    isTauri()
+      ? invoke<void>("plugin_host_secret_clear", target)
+      : browserSecrets().clear(target),
   /** Deletes `viewer`'s saved plugin credentials; native refuses unless that
    * is still the identity. */
   reset: (viewer: string) =>
-    invoke<void>("plugin_host_secret_reset", { viewer }),
+    isTauri()
+      ? invoke<void>("plugin_host_secret_reset", { viewer })
+      : browserSecrets().reset(viewer),
   /** Resolves once native's invalidations reach `on`; the result stops them.
    * Its declared type keeps Tauri out of the plugin author package. */
   observeStatus: (
     on: (notice: StatusInvalidated) => void,
   ): Promise<() => void> =>
-    listen<StatusInvalidated>("plugin-credential-status-invalidated", (event) =>
-      on(event.payload),
-    ),
+    isTauri()
+      ? listen<StatusInvalidated>(
+          "plugin-credential-status-invalidated",
+          (event) => on(event.payload),
+        )
+      : browserSecrets().observeStatus(on),
 };
 /** What Settings uses: its forms answer through `open`, never a plugin's
  * `requestEntry`. */

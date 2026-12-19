@@ -220,7 +220,7 @@ it("passes review decisions as stdin data while keeping the command fixed", asyn
   });
 });
 
-it("routes HTTPS requests with plugin identity and rejects browser requests", async () => {
+it("routes HTTPS requests with plugin identity, and in the browser only for an owner the runtime issued", async () => {
   const { plugin } = pluginContext();
   const response = {
     status: 200,
@@ -253,7 +253,11 @@ it("routes HTTPS requests with plugin identity and rejects browser requests", as
     plugin.host.request({ ...request, url: new URL(request.url) as never }),
   ).rejects.toThrow("Invalid host request");
   vi.mocked(isTauri).mockReturnValue(false);
-  await expect(plugin.host.request(request)).rejects.toThrow(/desktop plugin/);
+  vi.mocked(invoke).mockClear();
+  await expect(plugin.host.request(request)).rejects.toThrow(
+    /installed plugin/,
+  );
+  expect(invoke).not.toHaveBeenCalled();
 });
 
 it.each(["request", "upload"] as const)(
@@ -2572,8 +2576,6 @@ it("answers credential status and opens Settings only for the calling plugin's d
   finish("saved");
   await expect(checking).rejects.toThrow("running");
   await expect(first.secrets.status("api")).rejects.toThrow("running");
-  vi.mocked(isTauri).mockReturnValue(false);
-  await expect(second.secrets.status("api")).rejects.toThrow("desktop");
   expect(invoke).toHaveBeenCalledTimes(3);
   expect(open).toHaveBeenCalledTimes(3);
 });

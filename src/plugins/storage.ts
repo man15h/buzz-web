@@ -9,6 +9,7 @@ import {
   createBrowserPluginStore,
   indexedDbPluginRecords,
 } from "./browser-store";
+import { browserSecrets } from "../features/host/browser-secrets";
 import type {
   Catalog,
   CatalogRead,
@@ -39,6 +40,7 @@ const installedInfo = (record: BrowserPluginRecord): PluginInfo => ({
   reloadable: false,
   updateSource: record.source,
   error: null,
+  ...(record.userOrigin !== undefined && { userOrigin: record.userOrigin }),
 });
 
 export function createPluginStorage(
@@ -176,7 +178,11 @@ export function createPluginStorage(
     const { catalog } = result;
     const plugin = catalog.plugins.find((p) => p.manifest.id === id);
     if (browserStore && plugin?.source === "external") {
-      if (action === "remove") await browserStore.remove(id);
+      if (action === "remove") {
+        // Its saved credentials go first, so none outlives the plugin.
+        await browserSecrets().clearPlugin(id);
+        await browserStore.remove(id);
+      }
       else if (action === "enable" || action === "disable")
         await browserStore.setEnabled(id, action === "enable");
       else
@@ -250,16 +256,21 @@ export function createPluginStorage(
             "plugin_import_url",
             reviewedUpdate ? { url, sha256, reviewedUpdate } : { url, sha256 },
           ),
-        install: (token, path) =>
-          invoke("plugin_import_install", { token, path }),
+        install: (token, path, options) =>
+          invoke(
+            "plugin_import_install",
+            options?.userOrigin === undefined
+              ? { token, path }
+              : { token, path, userOrigin: options.userOrigin },
+          ),
         discard: (token) => invoke("plugin_import_discard", { token }),
       }
     : undefined;
   // The browser reads public GitHub plugins at a pinned commit, and nothing else.
   const gitImports: GitImports | undefined = browserStore && {
     git: browserStore.git,
-    install: async (token, path) => {
-      await browserStore.install(token, path);
+    install: async (token, path, options) => {
+      await browserStore.install(token, path, options);
       return browserCatalog();
     },
     discard: browserStore.discard,

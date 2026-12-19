@@ -1,5 +1,5 @@
 import type { PluginManifest } from "./api";
-import type { GitScope, ImportPreview } from "./types";
+import type { GitScope, ImportPreview, InstallOptions } from "./types";
 
 // The browser keeps plugins it installed from public GitHub repositories,
 // each pinned to one commit and read from raw.githubusercontent.com. It
@@ -18,6 +18,8 @@ export type BrowserPluginRecord = Readonly<{
     path: string;
     commit: string;
   }>;
+  /** The origin entered at install, under `host.userOrigin`; older records have none. */
+  userOrigin?: string;
 }>;
 export type BrowserPluginRecords = Readonly<{
   list(): Promise<BrowserPluginRecord[]>;
@@ -48,6 +50,7 @@ const HOST_KEYS = new Set([
   "agentPromptSections",
   "commands",
   "networkOrigins",
+  "userOrigin",
   "processes",
   "mcp",
   "files",
@@ -62,7 +65,39 @@ const HOST_KEYS = new Set([
   "agentInstructionReads",
 ]);
 const unsupported =
-  "This browser installs only plugins from public GitHub repositories pinned to a full commit; use the Buzz desktop app for other sources.";
+  "This browser installs only plugins from public GitHub repositories; use the Buzz desktop app for other sources.";
+
+/** Whether `value` is an exact HTTPS origin, as `networkOrigins` entries
+ * are: no user info, path, query or trailing slash. Mirrors the native check. */
+export function httpsOrigin(value: string) {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      url.origin === value
+    );
+  } catch {
+    return false;
+  }
+}
+
+function githubRepository(repository: string) {
+  const match = GITHUB.exec(repository);
+  if (!match) return null;
+  const [, owner = "", repo = ""] = match;
+  const name = repo.replace(/\.git$/, "");
+  if (
+    [owner, name].some((part) => part === "" || part === "." || part === "..")
+  )
+    return null;
+  return {
+    owner,
+    name,
+    api: `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
+  };
+}
 
 /** Whether the browser can install a Git source: a public GitHub repository at a full commit. */
 export function browserGitSource(
@@ -70,8 +105,8 @@ export function browserGitSource(
   commit: string | undefined,
   path = ".",
 ) {
-  const match = GITHUB.exec(repository);
-  if (!match || !commit || !COMMIT.test(commit)) return null;
+  const located = githubRepository(repository);
+  if (!located || !commit || !COMMIT.test(commit)) return null;
   const segments = path === "." ? [] : path.split("/");
   if (
     segments.length > 8 ||
@@ -81,16 +116,10 @@ export function browserGitSource(
     )
   )
     return null;
-  const [, owner = "", repo = ""] = match;
-  const name = repo.replace(/\.git$/, "");
-  if (
-    [owner, name].some((part) => part === "" || part === "." || part === "..")
-  )
-    return null;
-  const parts = [owner, name, commit, ...segments];
+  const parts = [located.owner, located.name, commit, ...segments];
   return {
     path,
-    api: `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
+    api: located.api,
     base: `https://raw.githubusercontent.com/${parts.map(encodeURIComponent).join("/")}`,
   };
 }
@@ -243,6 +272,9 @@ function parseManifest(raw: string): PluginManifest {
       throw new Error("Invalid host declaration");
     const grant = Object.keys(host).find((key) => !HOST_KEYS.has(key));
     if (grant) throw new Error(`unknown field \`${grant}\` in host`);
+    const { userOrigin } = host as { userOrigin?: unknown };
+    if (userOrigin !== undefined && userOrigin !== true)
+      throw new Error("Invalid userOrigin declaration");
   }
   return manifest as PluginManifest;
 }
@@ -306,6 +338,35 @@ export function createBrowserPluginStore({
     }
   }
 
+  /** The commit `reference` names now: a branch of that name first, then a
+   * tag, or the default branch when it is empty. A failed lookup, rate
+   * limits included, stops the install. */
+  async function head(api: string, reference: string) {
+    const name = reference.replace(/^refs\/heads\//, "");
+    const label = name || "the repository default branch";
+    if (name.includes("..") || !/^[\w./@+-]*$/.test(name))
+      throw new Error(`${label} is not a branch or tag the browser can read`);
+    const encoded = name.split("/").map(encodeURIComponent).join("/");
+    // This media type answers with the commit id alone.
+    const lookup = (ref: string) =>
+      request(`${api}/commits/${ref}`, {
+        redirect: "error",
+        credentials: "omit",
+        headers: { accept: "application/vnd.github.sha" },
+      }).catch(() => null);
+    let response = await lookup(name ? `refs/heads/${encoded}` : "HEAD");
+    if (name && (response?.status === 404 || response?.status === 422))
+      response = await lookup(`refs/tags/${encoded}`);
+    const commit = response?.ok
+      ? (await response.text().catch(() => "")).trim().toLowerCase()
+      : "";
+    if (!COMMIT.test(commit))
+      throw new Error(
+        `GitHub could not find ${label} in this repository; check the branch or tag, or try again later.`,
+      );
+    return commit;
+  }
+
   /** Like the desktop's ancestry check: GitHub serves a fork's commits under the
    * parent's address, so a commit counts only once `reference` contains it. A
    * refused or failed check, rate limits included, stops the install. */
@@ -338,19 +399,21 @@ export function createBrowserPluginStore({
       );
   }
 
-  /** Reads the plugin at `scope.path` of `scope.commit` once `reference` holds it. */
+  /** Reads the plugin at `scope.path` of `scope.commit` once `reference`
+   * holds it. Without a commit, reads the one `reference` names now. */
   async function git(
     repository: string,
     reference: string,
     _authorization?: string,
     scope?: GitScope,
   ): Promise<ImportPreview> {
-    const located = scope?.follow
-      ? null
-      : browserGitSource(repository, scope?.commit, scope?.path);
-    if (!located || !scope?.commit) throw new Error(unsupported);
+    const repo = scope?.follow ? null : githubRepository(repository);
+    const commit =
+      scope?.commit ?? (repo ? await head(repo.api, reference) : undefined);
+    const located = repo && browserGitSource(repository, commit, scope?.path);
+    if (!located || !commit) throw new Error(unsupported);
     const { path, api, base } = located;
-    await onReference(api, scope.commit, reference);
+    await onReference(api, commit, reference);
     const manifestText = await read(`${base}/manifest.json`);
     if (manifestText === null)
       throw new Error(`This commit has no plugin at ${path}.`);
@@ -385,12 +448,12 @@ export function createBrowserPluginStore({
       manifest,
       code,
       revision,
-      source: { repository, reference, path, commit: scope.commit },
+      source: { repository, reference, path, commit },
     });
     return {
       token,
       source: repository,
-      commit: scope.commit,
+      commit,
       candidates: [
         {
           path,
@@ -406,16 +469,27 @@ export function createBrowserPluginStore({
     };
   }
 
-  /** Saves a previewed plugin; a new one starts disabled, an update keeps its switch. */
-  async function install(token: string, path: string) {
+  /** Saves a previewed plugin; a new one starts disabled, an update keeps its
+   * switch. A plugin that declares `host.userOrigin` needs a valid one. */
+  async function install(token: string, path: string, options?: InstallOptions) {
     const record = pending.get(token);
     if (!record || record.source.path !== path)
       throw new Error("This plugin preview expired; review it again");
     if (reserved(record.id)) throw new Error("Cannot replace a bundled plugin");
+    const userOrigin = options?.userOrigin;
+    const declared = record.manifest.host?.userOrigin === true;
+    if (declared && !(userOrigin && httpsOrigin(userOrigin)))
+      throw new Error(
+        "Enter your server’s https address to install this plugin",
+      );
     const existing = (await records.list()).find(
       (item) => item.id === record.id,
     );
-    await records.put({ ...record, enabled: existing?.enabled ?? false });
+    await records.put({
+      ...record,
+      ...(declared && userOrigin ? { userOrigin } : {}),
+      enabled: existing?.enabled ?? false,
+    });
     pending.delete(token);
   }
 

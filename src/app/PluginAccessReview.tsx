@@ -254,6 +254,8 @@ function hostDeclarations(
   manifest: PluginManifest,
   types: readonly RegisteredAgentType[],
   deviceEnv: EnvNamesState = IDLE_ENV_NAMES,
+  /** The server address entered for `host.userOrigin`, once it is valid. */
+  userOrigin?: string,
 ) {
   return [
     ...(manifest.host?.agentExecution ?? []).map((harness) => ({
@@ -337,6 +339,34 @@ function hostDeclarations(
       icon: GlobeIcon,
       details: <code className={styles.sourcePath}>{origin}</code>,
     })),
+    // The address isn't part of the signature: entering another one is not a
+    // change in what the plugin declares.
+    ...(manifest.host?.userOrigin
+      ? [
+          {
+            key: "userOrigin",
+            signature: "HTTPS origin: the server address you enter",
+            title: "HTTPS origin:",
+            name: "HTTPS origin you enter",
+            label: userOrigin
+              ? `Connect to ${userOrigin}`
+              : "Connect to your server",
+            hint: "The address you enter above. Nothing else.",
+            icon: GlobeIcon,
+            details: (
+              <p className="m-0">
+                Buzz can make HTTPS requests to{" "}
+                {userOrigin ? (
+                  <code className={styles.sourcePath}>{userOrigin}</code>
+                ) : (
+                  "the server address you enter"
+                )}{" "}
+                for the plugin.
+              </p>
+            ),
+          },
+        ]
+      : []),
     ...(manifest.host?.secrets ?? []).map((slot) => {
       const policy = slotPolicy(slot);
       return {
@@ -352,7 +382,11 @@ function hostDeclarations(
               ID: <code className={styles.sourcePath}>{slot.id}</code>
             </p>
             <p className="mb-1 mt-2">Sent only to:</p>
-            <CodeList items={policy.origins} />
+            <CodeList
+              items={policy.origins.map((origin) =>
+                origin === "user" ? (userOrigin ?? "your server") : origin,
+              )}
+            />
             <p className="mb-1 mt-2">
               Methods{policy.methods.length ? ":" : ": any"}
             </p>
@@ -822,6 +856,7 @@ export function PluginAccessReview({
   onShowUnchanged,
   deviceEnv: providedDeviceEnv,
   onRetryDeviceEnv,
+  userOrigin,
 }: {
   manifest: PluginManifest;
   previousManifest?: PluginManifest | undefined;
@@ -832,6 +867,8 @@ export function PluginAccessReview({
   onShowUnchanged?: () => void;
   deviceEnv?: EnvNamesState | undefined;
   onRetryDeviceEnv?: (() => void) | undefined;
+  /** The server address entered for `host.userOrigin`, once it is valid. */
+  userOrigin?: string | undefined;
 }) {
   const agents = useContext(AgentsContext);
   const types = useSyncExternalStore(
@@ -847,9 +884,14 @@ export function PluginAccessReview({
   const deviceEnv = providedDeviceEnv ?? ownedDeviceEnv.state;
   const retryDeviceEnv = onRetryDeviceEnv ?? ownedDeviceEnv.retry;
   const updating = !!previousManifest;
-  const declaredDetails = hostDeclarations(manifest, types, deviceEnv);
+  const declaredDetails = hostDeclarations(
+    manifest,
+    types,
+    deviceEnv,
+    userOrigin,
+  );
   const previousDetails = previousManifest
-    ? hostDeclarations(previousManifest, types, deviceEnv)
+    ? hostDeclarations(previousManifest, types, deviceEnv, userOrigin)
     : [];
   const previousGrants = previousDetails.map((grant) => grant.signature);
   const removedDetails = previousDetails.filter(

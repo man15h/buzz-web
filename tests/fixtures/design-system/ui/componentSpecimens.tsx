@@ -81,6 +81,7 @@ import { useId, useRef, useState } from "react";
 import { KeyboardShortcut } from "../../../../src/shared/design-system/ui/KeyboardShortcut";
 import { CountBadge } from "../../../../src/shared/design-system/ui/CountBadge";
 import { Badge } from "../../../../src/shared/design-system/ui/Badge";
+import { Callout } from "../../../../src/shared/design-system/ui/Callout";
 import { Meter } from "../../../../src/shared/design-system/ui/Meter";
 import { Switch } from "../../../../src/shared/design-system/ui/Switch";
 import {
@@ -2787,6 +2788,16 @@ export const COMPONENT_SPECIMENS: Record<string, () => ReactNode> = {
       <Badge size="xs" tone="danger">
         Save paused
       </Badge>
+    </div>
+  ),
+  callout: () => (
+    <div className="w-96">
+      <Callout title="Not from the Community Marketplace">
+        <p>
+          This plugin comes from github.com/example/buzz-plugins. Install it
+          only if you trust whoever wrote it.
+        </p>
+      </Callout>
     </div>
   ),
   meter: () => (

@@ -110,20 +110,7 @@ export function SecretEntryForm({ entry }: { entry: CredentialEntry }) {
               ` · Plugin may also set ${policy.requestHeaders.join(", ")}`}
           </p>
         </details>
-        <Field label={context.slot.label} error={error}>
-          <Input
-            ref={input}
-            type="password"
-            name="credential"
-            autoComplete="new-password"
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            autoFocus
-            onChange={untracked}
-            onKeyDown={untracked}
-          />
-        </Field>
+        <SecretField input={input} label={context.slot.label} error={error} />
       </div>
       <div className="flex justify-end gap-2 px-6 pb-6">
         <Button onClick={cancel}>Cancel</Button>
@@ -135,13 +122,41 @@ export function SecretEntryForm({ entry }: { entry: CredentialEntry }) {
   );
 }
 
+/** The value's field, which keeps no copy of what is typed. */
+export function SecretField({
+  input,
+  label,
+  error,
+}: {
+  input: RefObject<HTMLInputElement | null>;
+  label: string;
+  error: string | undefined;
+}) {
+  return (
+    <Field label={label} error={error}>
+      <Input
+        ref={input}
+        type="password"
+        name="credential"
+        autoComplete="new-password"
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
+        autoFocus
+        onChange={untracked}
+        onKeyDown={untracked}
+      />
+    </Field>
+  );
+}
+
 /** Base UI's field would copy what is typed into its own state on a change
  * after an error and on Enter, where clearing the input doesn't reach it. */
 function untracked(event: { preventBaseUIHandler(): void }) {
   event.preventBaseUIHandler();
 }
 
-function clearField(input: RefObject<HTMLInputElement | null>) {
+export function clearField(input: RefObject<HTMLInputElement | null>) {
   if (input.current) input.current.value = "";
 }
 

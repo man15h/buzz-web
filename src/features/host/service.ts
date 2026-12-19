@@ -16,7 +16,8 @@ import {
 import { PluginSecretEntryButton } from "./CredentialEntryButton";
 import { communityDestination } from "../communities/destination";
 import type { CommunityReader } from "../communities/service";
-import { isBundledOwner } from "../../plugins/provenance";
+import { isBundledOwner, isIssuedOwner } from "../../plugins/provenance";
+import { browserRequest } from "./browser-request";
 
 export type HostListedFile = Readonly<{ path: string; mtimeMs: number }>;
 export type HostFileStat = Readonly<{
@@ -576,9 +577,16 @@ export interface Host {
     binding: SoloRegionBinding,
     signal: AbortSignal,
   ) => Promise<readonly HostRepositoryFolder[]>;
+  /** In the browser, an installed plugin's request goes through this page,
+   * so the server must allow it (CORS). */
   request(input: HostRequest): Promise<HostResponse>;
-  /** Saved credentials for the slots in `host.secrets`. Desktop only. */
+  /** Saved credentials for the slots in `host.secrets`. In the browser
+   * they are kept in this browser's storage. */
   secrets?: HostSecrets;
+  /** The HTTPS origin the user entered at install, for a plugin whose
+   * manifest declares `host.userOrigin`; absent otherwise and on an older
+   * host. */
+  readonly userOrigin?: string | undefined;
   /** POST-only, desktop and compatible native host required. A repeated call
    * authority rejects with unknown outcome, never resubmits or caches success.
    * Blocks IPC-fallback resends only, not fresh calls or upstream retries.
@@ -1484,18 +1492,26 @@ export class HostService extends Service implements Host, HostFileWrites {
     });
   }
 
+  // A getter, not a field: `this.ctx` is then the calling plugin's scope.
+  get userOrigin(): string | undefined {
+    return this.ctx.pluginOwner?.userOrigin;
+  }
+
   async request(input: HostRequest): Promise<HostResponse> {
     const ctx = this.ctx;
     const owner = ctx.pluginOwner;
-    if (!owner || !isTauri())
-      throw new Error("Host requests require an installed desktop plugin");
+    if (!owner || (!isTauri() && !isIssuedOwner(owner)))
+      throw new Error("Host requests require an installed plugin");
     const uid = ctx.fiber.uid;
     const request = snapshotRequest(ctx, input);
-    const response = await invoke<HostResponse>("plugin_host_request", {
-      id: owner.id,
-      revision: owner.revision,
-      request,
-    }).catch(rethrow);
+    const response = await (isTauri()
+      ? invoke<HostResponse>("plugin_host_request", {
+          id: owner.id,
+          revision: owner.revision,
+          request,
+        })
+      : browserRequest(owner, request)
+    ).catch(rethrow);
     if (request.secretSlot !== undefined && ctx.fiber.uid !== uid)
       throw new Error("This plugin isn’t running; outcome unknown");
     return response;

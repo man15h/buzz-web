@@ -12,6 +12,8 @@ const MAX_LABEL_BYTES: usize = 80;
 const MAX_SCHEME_BYTES: usize = 32;
 const MAX_PATH_PREFIX_BYTES: usize = 256;
 const MAX_REQUEST_HEADERS: usize = 16;
+/// The slot origin that stands for the one the user entered at install.
+pub const USER_ORIGIN: &str = "user";
 /// The methods `host.request` sends.
 const METHODS: &[&str] = &["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 const HEADERS: &[&str] = &["authorization", "x-api-key"];
@@ -61,7 +63,8 @@ const DENIED_REQUEST_HEADER_PREFIXES: &[&str] = &[
 pub struct SecretSlot {
     pub id: String,
     pub label: String,
-    /// Exact HTTPS origins, each also in `networkOrigins`.
+    /// Exact HTTPS origins, each also in `networkOrigins`, or `"user"` for the
+    /// origin the user entered when the manifest declares `host.userOrigin`.
     pub origins: Vec<String>,
     pub header: String,
     /// `""` sends the raw value; otherwise `<scheme> <value>`.
@@ -170,7 +173,8 @@ pub(crate) fn validate(host: &HostGrants) -> Result<()> {
             || slot.origins.len() > MAX_ORIGINS
             // Declared origins are already exact HTTPS origins without userinfo.
             || !unique(&slot.origins, |origin| {
-                host.network_origins.iter().any(|declared| declared == origin)
+                (host.user_origin && origin == USER_ORIGIN)
+                    || host.network_origins.iter().any(|declared| declared == origin)
             })
             || !HEADERS.contains(&slot.header.to_ascii_lowercase().as_str())
             || slot.scheme.len() > MAX_SCHEME_BYTES
@@ -238,6 +242,10 @@ mod tests {
         let declared = manifest(json!([slot(), restricted]));
         let parsed = parse(&declared).unwrap();
         assert_eq!(serde_json::to_value(&parsed).unwrap(), declared);
+        // "user" stands for the origin entered at install, so it needs the grant.
+        let mut entered = manifest(json!([with(json!({"origins": ["user", ORIGINS[0]]}))]));
+        entered["host"]["userOrigin"] = json!(true);
+        assert_eq!(serde_json::to_value(parse(&entered).unwrap()).unwrap(), entered);
         let old = json!({"id": "example.slots", "name": "Slots", "apiVersion": 1, "host": {}});
         assert!(parse(&old).unwrap().host.unwrap().secrets.is_empty());
         assert!(!serde_json::to_string(&parse(&old).unwrap())
@@ -258,6 +266,7 @@ mod tests {
             with(json!({"origins": ["https://c.example.com"]})),
             with(json!({"origins": ["https://a.example.com/"]})),
             with(json!({"origins": [ORIGINS[0], ORIGINS[0]]})),
+            with(json!({"origins": ["user"]})),
             with(json!({"header": "cookie"})),
             with(json!({"scheme": "Bearer token"})),
             with(json!({"scheme": "a".repeat(33)})),
