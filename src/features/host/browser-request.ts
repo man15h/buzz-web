@@ -149,8 +149,7 @@ function validate(input: HostRequest) {
   }
   if (url.protocol !== "https:" || url.username || url.password)
     throw new Error("Host requests require HTTPS without URL credentials");
-  if (!METHODS.includes(method))
-    throw new Error("Invalid host request method");
+  if (!METHODS.includes(method)) throw new Error("Invalid host request method");
   if (
     input.timeoutMs !== undefined &&
     !(

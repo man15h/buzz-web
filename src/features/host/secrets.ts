@@ -25,8 +25,7 @@ export function slotPolicy(slot: SecretSlot) {
 /** The calling plugin, if it is running and declares credential `slot`. */
 export function declaredCredential(ctx: Context, slot: string) {
   const owner = ctx.pluginOwner;
-  if (!owner)
-    throw new Error("Saved credentials require an installed plugin");
+  if (!owner) throw new Error("Saved credentials require an installed plugin");
   if (ctx.fiber.uid === null) throw new Error("This plugin isn’t running");
   if (!owner.secretSlots?.includes(slot))
     throw new Error("This plugin doesn’t declare that credential");

@@ -471,7 +471,11 @@ export function createBrowserPluginStore({
 
   /** Saves a previewed plugin; a new one starts disabled, an update keeps its
    * switch. A plugin that declares `host.userOrigin` needs a valid one. */
-  async function install(token: string, path: string, options?: InstallOptions) {
+  async function install(
+    token: string,
+    path: string,
+    options?: InstallOptions,
+  ) {
     const record = pending.get(token);
     if (!record || record.source.path !== path)
       throw new Error("This plugin preview expired; review it again");
