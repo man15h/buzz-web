@@ -1,8 +1,8 @@
 name: Web image
 
 # Builds the static web app (`pnpm build:web`) and publishes it as an nginx
-# image: ghcr.io/<owner>/<repo>:sha-<commit> and :main. Pull requests that
-# touch the image only build it.
+# image for amd64 and arm64: ghcr.io/<owner>/<repo>:sha-<commit> and :main.
+# Pull requests that touch the image only build it.
 
 on:
   push:
@@ -37,8 +37,12 @@ jobs:
         env:
           BUZZ_WEB: "1"
         run: ./bin/pnpm build
+      # The image only copies files, so arm64 needs no emulation.
+      - name: Set up a multi-platform builder
+        run: docker buildx create --use
       - name: Build the image
-        run: docker build -f Dockerfile.web -t buzz-web .
+        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+        run: docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile.web .
       - name: Publish the image
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
@@ -46,7 +50,5 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for tag in "sha-$GITHUB_SHA" main; do
-            docker tag buzz-web "$image:$tag"
-            docker push "$image:$tag"
-          done
+          docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile.web \
+            -t "$image:sha-$GITHUB_SHA" -t "$image:main" --push .
