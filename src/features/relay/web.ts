@@ -250,7 +250,7 @@ export function webMediaUrl(
 const MEDIA_TOKEN_SECONDS = 60;
 /** Keeps the service worker holding a fresh `get` token for this relay. The
  * token names the server, not a file, so one signature covers every image. */
-function provideMediaTokens(viewer: string, origin: string) {
+function startMediaTokens(viewer: string, origin: string) {
   const worker = navigator.serviceWorker;
   if (!worker) return () => {};
   let expires = 0;
@@ -298,6 +298,28 @@ function provideMediaTokens(viewer: string, origin: string) {
   refresh();
   // No timer: tokens are short, so sign only when the worker has a read.
   return () => worker.removeEventListener("message", asked);
+}
+
+/** One token provider per viewer and relay, however many transports are
+ * open on it: each extra one would ask the extension to sign again. */
+const mediaTokens = new Map<string, { users: number; stop: () => void }>();
+function provideMediaTokens(viewer: string, origin: string) {
+  const key = `${viewer} ${origin}`;
+  let shared = mediaTokens.get(key);
+  if (!shared) {
+    shared = { users: 0, stop: startMediaTokens(viewer, origin) };
+    mediaTokens.set(key, shared);
+  }
+  shared.users += 1;
+  let stopped = false;
+  return () => {
+    if (stopped || !shared) return;
+    stopped = true;
+    shared.users -= 1;
+    if (shared.users > 0) return;
+    shared.stop();
+    mediaTokens.delete(key);
+  };
 }
 
 /** Registers the media worker once per page; reads wait for it to control the page. */

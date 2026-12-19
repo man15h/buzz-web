@@ -45,22 +45,34 @@ export function createWebIdentity() {
      * nothing was saved. */
     community: () =>
       saved()?.community ?? import.meta.env.VITE_BUZZ_OPEN_RELAY ?? "",
-    /** Asks the extension for its key. Rejects when it refuses or has none. */
-    async signIn(community: string) {
+    /** Asks the extension for its key. Rejects when it refuses or has none.
+     * `remember: false` (an invite not yet claimed) leaves the saved
+     * community alone until `remember` is called. */
+    async signIn(community: string, { remember = true } = {}) {
       const nostr = await waitForExtension(0);
       if (!nostr) throw new Error("No Nostr extension found");
       const key = await nostr.getPublicKey();
       if (typeof key !== "string" || !HEX.test(key))
         throw new Error("Your Nostr extension returned no key");
       if (viewer && viewer !== key) {
-        localStorage.setItem(SAVED, JSON.stringify({ viewer: key, community }));
+        if (remember)
+          localStorage.setItem(
+            SAVED,
+            JSON.stringify({ viewer: key, community }),
+          );
         location.reload();
         return key;
       }
-      localStorage.setItem(SAVED, JSON.stringify({ viewer: key, community }));
+      if (remember)
+        localStorage.setItem(SAVED, JSON.stringify({ viewer: key, community }));
       viewer = key;
       resolve(key);
       return key;
+    },
+    /** Saves `community` for the next visit, once the viewer belongs to it. */
+    remember(community: string) {
+      if (viewer)
+        localStorage.setItem(SAVED, JSON.stringify({ viewer, community }));
     },
     /** A returning visitor whose extension still answers with the saved key
      * skips the sign-in screen. Never prompts past `ms`. */

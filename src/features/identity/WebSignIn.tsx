@@ -191,6 +191,17 @@ export function WebSignIn({
     else communities.joined({ id, name }, client.profile);
   }, [community, code, client, communities, invites]);
 
+  // An invite's community is saved for the next visit only once its claim
+  // has joined it, so a cancelled or refused claim is never resumed unclaimed.
+  const remembered = useRef(false);
+  useEffect(() => {
+    if (remembered.current || !code || !community) return;
+    const { id } = communityDestination(community);
+    if (!client.memberships.some((m) => m.id === id)) return;
+    remembered.current = true;
+    identity.remember(community);
+  }, [code, community, client, identity]);
+
   // The launch mark covers the window until something is ready to show; the
   // app clears it once it loads, a sign-in screen has to clear it itself.
   const showing = !community && step !== "resuming";
@@ -205,7 +216,7 @@ export function WebSignIn({
     // An extension that answers at once has allowed Buzz before.
     const asking = setTimeout(() => setStep("asking"), 1000);
     try {
-      await identity.signIn(entered.origin);
+      await identity.signIn(entered.origin, { remember: !entered.code });
       setCode(entered.code);
       setCommunity(entered.origin);
     } catch {
