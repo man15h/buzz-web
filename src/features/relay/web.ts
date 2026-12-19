@@ -134,8 +134,8 @@ async function signedFetch(
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       Authorization: `Nostr ${base64(JSON.stringify(auth))}`,
     },
-    body,
-    signal,
+    body: body ?? null,
+    signal: signal ?? null,
     redirect: "error",
   });
 }
