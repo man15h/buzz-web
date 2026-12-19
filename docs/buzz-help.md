@@ -30,6 +30,9 @@ over** and identity-switch actions, which permanently unlink the old key;
 read their permanent-unlink warning before confirming. Closing an unfinished action does not approve it; start again.
 **Remove from device** is different: it removes the local private key, not the
 account’s pairing. Save a copy or confirm its backup before removing it.
+On Buzz web, the key stays in your Nostr extension: **Sign out**, on the back
+of the Buzz ID card in **Settings → Identity**, returns to the sign-in screen.
+The extension still trusts the site until you remove it there.
 
 ## Software updates
 

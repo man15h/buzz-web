@@ -2309,6 +2309,18 @@ it("keeps guarded removal available while key management is unknown", async () =
   ).toHaveFocus();
 });
 
+it("signs the web build out from the back of the card", async () => {
+  const signOut = vi.fn();
+  render(<IdentitySettings viewer={viewer} signOut={signOut} />);
+  await showKeyDetails();
+  expect(screen.queryByText(/secure storage/)).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Remove from device" }),
+  ).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(signOut).toHaveBeenCalledOnce();
+});
+
 it("checks on page opening and shares the bottom action space with backup retry", async () => {
   const { management: _, ...unknown } = at(1, { status: "running" });
   const h = backupHost(unknown);
