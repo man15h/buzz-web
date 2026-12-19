@@ -521,7 +521,9 @@
 }
 .sectionLabel [data-sidebar-group-icon] {
   width: var(--space-5);
-  margin-inline-end: var(--space-1);
+  /* The icon sits in the rows' icon column and the title starts where
+     channel names do: the heading has 2px less inset than a row. */
+  margin-inline: var(--space-half) var(--space-1h);
 }
 .sectionChevron {
   display: inline-grid;

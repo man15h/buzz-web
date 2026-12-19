@@ -3191,8 +3191,8 @@
     --space-row-gap: calc(var(--space-1) + var(--space-half));
     --navigation-item-text: var(--text-navigation);
     @apply text-body-sm;
-    min-height: calc(var(--space-6) + var(--space-1));
-    height: calc(var(--space-6) + var(--space-1));
+    min-height: var(--size-control-sm);
+    height: var(--size-control-sm);
     padding: var(--space-half) calc(var(--space-1) + var(--space-half))
       var(--space-half) var(--space-2);
     border-radius: var(--radius-row);
@@ -3241,7 +3241,7 @@
     margin-top: var(--space-4);
   }
   .buzz-sidebar-navigation .navigation-section-rows {
-    gap: var(--space-half);
+    gap: 0;
   }
 
   @container (max-width: 36rem) {
