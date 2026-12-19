@@ -6,6 +6,7 @@ import type { PluginInfo } from "./types";
 const commit = "0123456789abcdef0123456789abcdef01234567";
 const repository = "https://github.com/example-org/plugins";
 const raw = `https://raw.githubusercontent.com/example-org/plugins/${commit}/counter`;
+const forked = "f".repeat(40);
 const code = "export function apply() {}";
 const files: Record<string, string> = {
   [`${raw}/manifest.json`]: JSON.stringify({
@@ -14,6 +15,11 @@ const files: Record<string, string> = {
     apiVersion: 1,
   }),
   [`${raw}/plugin.js`]: code,
+  [`https://api.github.com/repos/example-org/plugins/compare/${commit}...main?per_page=1`]:
+    JSON.stringify({ status: "ahead", behind_by: 0 }),
+  // A fork's commit, which GitHub serves under the parent's address too.
+  [`https://api.github.com/repos/example-org/plugins/compare/${forked}...main?per_page=1`]:
+    JSON.stringify({ status: "diverged", behind_by: 1 }),
 };
 const bundled = (): PluginInfo[] => [
   {
@@ -78,6 +84,28 @@ it("refuses anything but a public GitHub repository at a full commit before fetc
       storage.gitImports?.git(source, "main", undefined, scope),
     ).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
+  expect(records.rows.size).toBe(0);
+});
+
+it("refuses a commit that is not on the reference before reading its files", async () => {
+  const records = memoryRecords();
+  const storage = open(records);
+  await expect(
+    storage.gitImports?.git(repository, "main", undefined, {
+      commit: forked,
+      path: "counter",
+    }),
+  ).rejects.toThrow(`Commit ${forked} is not on main`);
+  // An unanswered check, such as a rate limit, refuses too.
+  await expect(
+    storage.gitImports?.git(repository, "release", undefined, {
+      commit,
+      path: "counter",
+    }),
+  ).rejects.toThrow("GitHub could not confirm");
+  expect(
+    fetch.mock.calls.filter(([url]) => String(url).includes("raw.github")),
+  ).toHaveLength(0);
   expect(records.rows.size).toBe(0);
 });
 

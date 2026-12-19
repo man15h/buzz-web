@@ -90,6 +90,7 @@ export function browserGitSource(
   const parts = [owner, name, commit, ...segments];
   return {
     path,
+    api: `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
     base: `https://raw.githubusercontent.com/${parts.map(encodeURIComponent).join("/")}`,
   };
 }
@@ -305,8 +306,35 @@ export function createBrowserPluginStore({
     }
   }
 
-  /** Reads the plugin at `scope.path` of `scope.commit`, which the browser can't
-   * check is on `reference`; the source that listed the commit vouches for it. */
+  /** Like the desktop's ancestry check: GitHub serves a fork's commits under the
+   * parent's address, so a commit counts only once `reference` contains it. A
+   * refused or failed check, rate limits included, stops the install. */
+  async function onReference(api: string, commit: string, reference: string) {
+    const name = reference.replace(/^refs\/heads\//, "");
+    const label = name || "the repository default branch";
+    if (name.includes("..") || !/^[\w./@+-]*$/.test(name))
+      throw new Error(`${label} is not a branch the browser can check`);
+    const target = name
+      ? name.split("/").map(encodeURIComponent).join("/")
+      : "HEAD";
+    const response = await request(
+      `${api}/compare/${commit}...${target}?per_page=1`,
+      { redirect: "error", credentials: "omit" },
+    ).catch(() => null);
+    const result: unknown = response?.ok
+      ? await response.json().catch(() => null)
+      : null;
+    if (!result || typeof result !== "object" || !("behind_by" in result))
+      throw new Error(
+        `GitHub could not confirm that commit ${commit} is on ${label}; try again later.`,
+      );
+    if (result.behind_by !== 0)
+      throw new Error(
+        `Commit ${commit} is not on ${label}, so it cannot be installed from there.`,
+      );
+  }
+
+  /** Reads the plugin at `scope.path` of `scope.commit` once `reference` holds it. */
   async function git(
     repository: string,
     reference: string,
@@ -317,7 +345,8 @@ export function createBrowserPluginStore({
       ? null
       : browserGitSource(repository, scope?.commit, scope?.path);
     if (!located || !scope?.commit) throw new Error(unsupported);
-    const { path, base } = located;
+    const { path, api, base } = located;
+    await onReference(api, scope.commit, reference);
     const manifestText = await read(`${base}/manifest.json`);
     if (manifestText === null)
       throw new Error(`This commit has no plugin at ${path}.`);

@@ -557,7 +557,10 @@ Before offering an install button, call the optional
 source you would pass to `requestInstall`. It returns `false` where this host
 can't review that install: the browser reviews only public GitHub repositories
 (`https://github.com/<owner>/<repo>`) pinned to a full 40-character `commit`,
-and saves what it installs in that browser. Older hosts don't have it; treat a
+and saves what it installs in that browser. Like the desktop app, it installs
+the commit only when GitHub's API confirms the listed `ref` contains it, and
+refuses when that check can't run, such as past GitHub's anonymous rate limit.
+Older hosts don't have it; treat a
 missing method as "the desktop app can, another host can't".
 
 ### Installed plugin artifact hash
