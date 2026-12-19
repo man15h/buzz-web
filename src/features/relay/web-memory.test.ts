@@ -1,0 +1,76 @@
+import {
+  finalizeEvent,
+  generateSecretKey,
+  getPublicKey,
+  nip44,
+} from "nostr-tools";
+import { expect, test } from "vitest";
+import type { RelayEvent } from "./events";
+import { webAgentMemories } from "./web-memory";
+
+const viewerKey = generateSecretKey();
+const viewer = getPublicKey(viewerKey);
+const agentKey = generateSecretKey();
+const agent = getPublicKey(agentKey);
+const toViewer = nip44.v2.utils.getConversationKey(agentKey, viewer);
+const decrypt = async (from: string, ciphertext: string) =>
+  nip44.v2.decrypt(
+    ciphertext,
+    nip44.v2.utils.getConversationKey(viewerKey, from),
+  );
+
+let d = 0;
+function memory(body: unknown, created_at: number, p = viewer): RelayEvent {
+  return finalizeEvent(
+    {
+      kind: 30174,
+      created_at,
+      tags: [
+        ["d", (d++).toString(16).padStart(64, "0")],
+        ["p", p],
+      ],
+      content: nip44.v2.encrypt(
+        typeof body === "string" ? body : JSON.stringify(body),
+        toViewer,
+      ),
+    },
+    agentKey,
+  ) as unknown as RelayEvent;
+}
+
+test("the newest entry per slug wins, deletions are kept, and bad envelopes make it partial", async () => {
+  const events = [
+    memory({ slug: "core", profile: "old" }, 10),
+    memory({ slug: "core", profile: "new" }, 20),
+    memory({ slug: "mem/notes", value: "a note" }, 15),
+    memory({ slug: "mem/gone", value: null }, 30),
+    memory('{"slug":"mem/x","value":"a","value":"b"}', 40),
+    memory({ slug: "mem/other", value: "not mine" }, 50, agent),
+  ];
+  const filters: unknown[] = [];
+  const read = webAgentMemories(
+    async (sent) => {
+      filters.push(...sent);
+      return events;
+    },
+    viewer,
+    decrypt,
+  );
+  const listing = await read(agent, new AbortController().signal);
+  expect(filters).toEqual([
+    { kinds: [30174], authors: [agent], "#p": [viewer], limit: 256 },
+  ]);
+  expect(listing.entries.map(({ slug, body }) => [slug, body])).toEqual([
+    ["core", "new"],
+    ["mem/notes", "a note"],
+  ]);
+  expect(listing.deleted).toEqual([{ slug: "mem/gone", createdAt: 30 }]);
+  expect(listing.partial).toBe(true);
+});
+
+test("the viewer's own key is never a memory target", async () => {
+  const read = webAgentMemories(async () => [], viewer, decrypt);
+  await expect(read(viewer, new AbortController().signal)).rejects.toThrow(
+    "Invalid memory target",
+  );
+});

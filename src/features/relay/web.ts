@@ -43,6 +43,7 @@ import {
 import { readApiFailure } from "./http-admission";
 import { verifyClaims } from "./web-verify";
 import { webAgentActivity } from "./web-observer";
+import { webAgentMemories } from "./web-memory";
 import { webAttachmentUpload } from "./web-upload";
 import {
   acceptReadStatePublish,
@@ -668,17 +669,20 @@ export function connectWebTransport(viewer: Promise<string>) {
     if (!writer) throw new Error("Relay writer is unavailable");
     const stopTokens = provideMediaTokens(self, origin);
     signal?.addEventListener("abort", stopTokens, { once: true });
+    // Agents encrypt telemetry and memory to the viewer; the extension decrypts.
+    const decrypt = async (agent: string, ciphertext: string) => {
+      const cipher = extension().nip44;
+      if (!cipher)
+        throw new Error("Your Nostr extension can't decrypt (NIP-44)");
+      return cipher.decrypt(agent, ciphertext);
+    };
     return {
       ...transport,
-      ...webAgentActivity(
-        transport.subscribe?.bind(transport),
+      ...webAgentActivity(transport.subscribe?.bind(transport), self, decrypt),
+      readAgentMemories: webAgentMemories(
+        transport.query.bind(transport),
         self,
-        (agent, ciphertext) => {
-          const cipher = extension().nip44;
-          if (!cipher)
-            throw new Error("Your Nostr extension can't decrypt (NIP-44)");
-          return cipher.decrypt(agent, ciphertext);
-        },
+        decrypt,
       ),
       ...(activityApiSupported(info)
         ? {
