@@ -15,11 +15,19 @@ const files: Record<string, string> = {
     apiVersion: 1,
   }),
   [`${raw}/plugin.js`]: code,
-  [`https://api.github.com/repos/example-org/plugins/compare/${commit}...main?per_page=1`]:
+  [`https://api.github.com/repos/example-org/plugins/compare/${commit}...refs/heads/main?per_page=1`]:
     JSON.stringify({ status: "ahead", behind_by: 0 }),
   // A fork's commit, which GitHub serves under the parent's address too.
-  [`https://api.github.com/repos/example-org/plugins/compare/${forked}...main?per_page=1`]:
+  [`https://api.github.com/repos/example-org/plugins/compare/${forked}...refs/heads/main?per_page=1`]:
     JSON.stringify({ status: "diverged", behind_by: 1 }),
+  // GitHub also resolves a commit id or a pull ref, where a fork's commit
+  // compares as identical; neither is a branch that published it.
+  ...Object.fromEntries(
+    [forked, "refs/pull/1/head"].map((head) => [
+      `https://api.github.com/repos/example-org/plugins/compare/${forked}...${head}?per_page=1`,
+      JSON.stringify({ status: "identical", behind_by: 0 }),
+    ]),
+  ),
 };
 const bundled = (): PluginInfo[] => [
   {
@@ -103,6 +111,13 @@ it("refuses a commit that is not on the reference before reading its files", asy
       path: "counter",
     }),
   ).rejects.toThrow("GitHub could not confirm");
+  for (const reference of [forked, "refs/pull/1/head"])
+    await expect(
+      storage.gitImports?.git(repository, reference, undefined, {
+        commit: forked,
+        path: "counter",
+      }),
+    ).rejects.toThrow();
   expect(
     fetch.mock.calls.filter(([url]) => String(url).includes("raw.github")),
   ).toHaveLength(0);
