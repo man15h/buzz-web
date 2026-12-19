@@ -78,6 +78,8 @@ import {
   connectNativeTransport,
   verifyNativeStored,
 } from "../features/relay/native";
+import { connectWebTransport, verifyWebStored } from "../features/relay/web";
+import { createWebIdentity } from "../features/identity/web-identity";
 import { createUpdates } from "../features/updates/updates";
 import { createInstallSchedule } from "../features/updates/schedule";
 import { createAutomaticInstalls } from "../features/updates/automatic";
@@ -192,6 +194,9 @@ export function createServices() {
   const settingsCards = new SettingsCardsService(ctx);
   const identityNames = new IdentityNamesService(ctx, localAgents.agents);
   const identity = nativeIdentityEnabled() ? createIdentity() : undefined;
+  // The web build signs in with a Nostr browser extension instead.
+  const webIdentity =
+    import.meta.env.VITE_BUZZ_WEB === "1" ? createWebIdentity() : undefined;
   const unread = provideUnread(ctx);
   let notificationsRef: NotificationsService | undefined;
   const pendingGateListeners = new Map<
@@ -222,10 +227,18 @@ export function createServices() {
     identityNames,
     import.meta.env.VITE_BUZZ_OPEN_RELAY ?? "",
     localAgents.agents,
-    identity?.ready,
-    identity ? connectNativeTransport : undefined,
+    identity?.ready ?? webIdentity?.ready,
+    identity
+      ? connectNativeTransport
+      : webIdentity
+        ? connectWebTransport(webIdentity.ready)
+        : undefined,
     localActivity.reader,
-    identity ? verifyNativeStored : undefined,
+    identity
+      ? verifyNativeStored
+      : webIdentity
+        ? verifyWebStored
+        : undefined,
     identity ? askAgain : undefined,
     unread.quietAgents,
     unread.shadowReports,
@@ -576,6 +589,7 @@ export function createServices() {
   let disposal: Promise<void> | undefined;
   return {
     identity,
+    webIdentity,
     browser,
     notifications,
     agentActivity: localActivity.reader,

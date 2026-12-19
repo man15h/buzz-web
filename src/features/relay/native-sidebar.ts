@@ -77,7 +77,33 @@ const cancelled = (signal: AbortSignal) => signal.throwIfAborted();
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-export function nativeSidebar(transport: ReadTransport) {
+/** The host's own-key sidebar records: decode verified self-authored ones by
+ * coordinate, and sign one. Desktop keeps the key in Rust. */
+export type SidebarKeys = {
+  decode(events: readonly RelayEvent[]): Promise<Record<string, unknown>>;
+  sign(
+    coordinate: string,
+    payload: unknown,
+    createdAt: number,
+  ): Promise<RelayEvent>;
+};
+const nativeSidebarKeys: SidebarKeys = {
+  decode: (events) =>
+    invoke<Record<string, unknown>>("relay_decode_sidebar", { events }),
+  sign: async (coordinate, payload, createdAt) =>
+    eventDto(
+      await invoke<unknown>("relay_sign_sidebar", {
+        coordinate,
+        payload,
+        createdAt,
+      }),
+    ),
+};
+
+export function nativeSidebar(
+  transport: ReadTransport,
+  keys: SidebarKeys = nativeSidebarKeys,
+) {
   const viewer = transport.viewer;
   const writer = transport.writer;
   // Session store serializes its writers. A separate session or device can still race
@@ -88,9 +114,7 @@ export function nativeSidebar(transport: ReadTransport) {
     legacy?: SidebarGroups,
   ) {
     cancelled(signal);
-    const raw = await invoke<Record<string, unknown>>("relay_decode_sidebar", {
-      events,
-    });
+    const raw = await keys.decode(events);
     cancelled(signal);
     if (raw[WORKSPACE_COORDINATE] !== undefined) {
       const workspaces = importWorkspaceFallback(
@@ -141,9 +165,7 @@ export function nativeSidebar(transport: ReadTransport) {
     );
     cancelled(signal);
     if (!events.length) return { payload: empty(coordinate), createdAt: 0 };
-    const raw = await invoke<Record<string, unknown>>("relay_decode_sidebar", {
-      events,
-    });
+    const raw = await keys.decode(events);
     cancelled(signal);
     const payload = raw[coordinate];
     if (!payload || typeof payload !== "object" || Array.isArray(payload))
@@ -238,12 +260,10 @@ export function nativeSidebar(transport: ReadTransport) {
         : draft.next;
     if (new TextEncoder().encode(JSON.stringify(next)).length > 128 * 1024)
       throw new Error("Sidebar plaintext budget exceeded");
-    const event = eventDto(
-      await invoke<unknown>("relay_sign_sidebar", {
-        coordinate,
-        payload: next,
-        createdAt: Math.max(Math.floor(Date.now() / 1000), base.createdAt + 1),
-      }),
+    const event = await keys.sign(
+      coordinate,
+      next,
+      Math.max(Math.floor(Date.now() / 1000), base.createdAt + 1),
     );
     cancelled(signal);
     if (!writer) throw new Error("Native relay writer is unavailable");

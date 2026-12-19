@@ -115,6 +115,7 @@ import { launchVisible, setLaunchReady, subscribeLaunch } from "./launch";
 import { usePluginNavigation } from "./shell/plugin-navigation";
 import type { RegisteredPage } from "../features/pages/service";
 import { AgentCompletionNotifications } from "../features/notifications/AgentCompletionNotifications";
+import { WebSignIn } from "../features/identity/WebSignIn";
 
 export function App({ services }: { services: AppServices }) {
   const identity = services.identity;
@@ -149,6 +150,13 @@ export function App({ services }: { services: AppServices }) {
               )}
             </LaunchSignIn>
           </Welcome>
+        ) : services.webIdentity ? (
+          <WebSignIn
+            identity={services.webIdentity}
+            communities={services.communities}
+          >
+            <ConnectedApp services={services} />
+          </WebSignIn>
         ) : (
           <ConnectedApp services={services} />
         )}
