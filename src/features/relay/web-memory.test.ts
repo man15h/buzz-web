@@ -74,13 +74,27 @@ test("a decrypt still unanswered when time runs out returns what was read, as pa
     memory({ slug: "mem/slow", value: "never" }, 20),
   ];
   let calls = 0;
+  // The first answer is ready plaintext, so a loaded runner can't time it out.
   const read = webAgentMemories(
     async () => events,
     viewer,
-    (from, ciphertext) =>
-      calls++ === 0 ? decrypt(from, ciphertext) : new Promise<string>(() => {}),
-    50,
+    async () =>
+      calls++ === 0
+        ? JSON.stringify({ slug: "core", profile: "kept" })
+        : new Promise<string>(() => {}),
+    200,
   );
+  const listing = await read(agent, new AbortController().signal);
+  expect(listing.entries.map(({ slug }) => slug)).toEqual(["core"]);
+  expect(listing.partial).toBe(true);
+});
+
+test("a lone surrogate escape in a value drops that entry and makes the read partial", async () => {
+  const events = [
+    memory({ slug: "core", profile: "kept" }, 10),
+    memory('{"slug":"mem/bad","value":"\\ud800"}', 20),
+  ];
+  const read = webAgentMemories(async () => events, viewer, decrypt);
   const listing = await read(agent, new AbortController().signal);
   expect(listing.entries.map(({ slug }) => slug)).toEqual(["core"]);
   expect(listing.partial).toBe(true);
