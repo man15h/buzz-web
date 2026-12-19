@@ -42,6 +42,7 @@ import {
 } from "./activity-api";
 import { readApiFailure } from "./http-admission";
 import { verifyClaims } from "./web-verify";
+import { webAgentActivity } from "./web-observer";
 import {
   acceptReadStatePublish,
   admitSignedRequest,
@@ -646,6 +647,16 @@ export function connectWebTransport(viewer: Promise<string>) {
     signal?.addEventListener("abort", stopTokens, { once: true });
     return {
       ...transport,
+      ...webAgentActivity(
+        transport.subscribe?.bind(transport),
+        self,
+        (agent, ciphertext) => {
+          const cipher = extension().nip44;
+          if (!cipher)
+            throw new Error("Your Nostr extension can't decrypt (NIP-44)");
+          return cipher.decrypt(agent, ciphertext);
+        },
+      ),
       ...(activityApiSupported(info)
         ? {
             activityApi: {
