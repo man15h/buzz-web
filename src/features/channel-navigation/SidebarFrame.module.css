@@ -339,7 +339,9 @@
    page lists share the navigation wrapper, not cards, so keep 28px rows.
    Rows with a subtitle keep their own auto height. */
 /* biome-ignore lint/correctness/noUnknownPseudoClass: CSS Modules global selector targets the shared navigation row. */
-.cards .sidebar :global(.navigation-item[data-variant="row"]:not([data-multiline])) {
+.cards
+  .sidebar
+  :global(.navigation-item[data-variant="row"]:not([data-multiline])) {
   min-height: var(--size-control-sm);
   height: var(--size-control-sm);
 }
