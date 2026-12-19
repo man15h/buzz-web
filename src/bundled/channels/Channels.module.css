@@ -319,6 +319,7 @@
 /* Beside the conversation, cards are groups in one list (globals.css), so
    only the list's 4px gap sits between them. */
 @media not all and (max-width: 650px) {
+  /* biome-ignore lint/correctness/noUnknownPseudoClass: CSS Modules global selector. */
   :global(.shell-workspace)
     [data-sidebar-cards]
     .channelSection[data-sidebar-card] {
