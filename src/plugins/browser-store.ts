@@ -314,13 +314,17 @@ export function createBrowserPluginStore({
     const label = name || "the repository default branch";
     if (name.includes("..") || !/^[\w./@+-]*$/.test(name))
       throw new Error(`${label} is not a branch the browser can check`);
-    const target = name
-      ? name.split("/").map(encodeURIComponent).join("/")
-      : "HEAD";
-    const response = await request(
-      `${api}/compare/${commit}...${target}?per_page=1`,
-      { redirect: "error", credentials: "omit" },
-    ).catch(() => null);
+    const encoded = name.split("/").map(encodeURIComponent).join("/");
+    // Compare resolves commit ids and pull refs too, which a fork can supply,
+    // so only a branch of the repository, or else a tag, may vouch.
+    const compare = (target: string) =>
+      request(`${api}/compare/${commit}...${target}?per_page=1`, {
+        redirect: "error",
+        credentials: "omit",
+      }).catch(() => null);
+    let response = await compare(name ? `refs/heads/${encoded}` : "HEAD");
+    if (name && response?.status === 404)
+      response = await compare(`refs/tags/${encoded}`);
     const result: unknown = response?.ok
       ? await response.json().catch(() => null)
       : null;
