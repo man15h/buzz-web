@@ -1,0 +1,70 @@
+name: Upstream sync
+
+# Keeps the `upstream` branch an exact copy of block/buzz-app main and opens
+# a PR merging it into `main`. Merge that PR with a merge commit, never squash
+# or rebase, or the next sync conflicts with commits main already has.
+#
+# Needs the UPSTREAM_SYNC_TOKEN secret: a fine-grained token on this repo
+# only, with Contents, Pull requests and Workflows set to write. The built-in
+# GITHUB_TOKEN can't push upstream's workflow changes, and PRs it opens don't
+# start CI.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      UPSTREAM_REPO: https://github.com/block/buzz-app
+      GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+    steps:
+      - name: Require the sync token
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Set the UPSTREAM_SYNC_TOKEN repository secret."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: upstream
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+
+      - name: Update the upstream branch
+        run: |
+          git fetch --no-tags "$UPSTREAM_REPO" main
+          latest=$(git rev-parse FETCH_HEAD)
+          if ! git merge-base --is-ancestor HEAD "$latest"; then
+            echo "::error::The upstream branch has commits block/buzz-app main doesn't. It must stay an exact copy."
+            exit 1
+          fi
+          git push origin "$latest:refs/heads/upstream"
+          echo "LATEST=$latest" >> "$GITHUB_ENV"
+
+      - name: Open the merge PR
+        run: |
+          git fetch --no-tags origin main
+          if git merge-base --is-ancestor "$LATEST" origin/main; then
+            echo "main already has block/buzz-app ${LATEST:0:9}."
+            exit 0
+          fi
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --head upstream --base main --state open --json number --jq length)
+          if [ "$open" != "0" ]; then
+            echo "The sync PR is already open and now includes ${LATEST:0:9}."
+            exit 0
+          fi
+          gh pr create --repo "$GITHUB_REPOSITORY" --head upstream --base main \
+            --title "Sync with block/buzz-app" \
+            --body "Brings main up to block/buzz-app main. Merge with a merge commit, not squash or rebase. A conflict here means one of our commits touches code upstream changed: merge the upstream branch into a branch from main, fix it there and merge that; this PR then shows as merged."
