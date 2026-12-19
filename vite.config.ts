@@ -263,6 +263,9 @@ export default defineConfig(async ({ command, mode }) => {
       },
     });
   return {
+    // The static web build is served under /web/, beside the relay on its
+    // hostname; the desktop build stays at the root.
+    base: command === "build" && env.BUZZ_WEB === "1" ? "/web/" : "/",
     plugins,
     resolve: { alias: diffHighlighterAliases },
     // The diff highlighting worker splits its grammars into chunks.

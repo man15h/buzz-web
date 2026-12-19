@@ -118,7 +118,9 @@ export function createNotificationSoundPlayback(
   void (async () => {
     const [, response] = await Promise.all([
       context.resume().then(() => clearTimeout(startupTimeout)),
-      fetch(`/sounds/${name}.mp3`, { signal: controller.signal }),
+      fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`, {
+        signal: controller.signal,
+      }),
     ]);
     if (!response.ok) throw new Error("Could not load notification sound");
     const buffer = await context.decodeAudioData(await response.arrayBuffer());

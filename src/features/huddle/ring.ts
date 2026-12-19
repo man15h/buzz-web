@@ -1,6 +1,6 @@
 import type { Huddles } from "./service";
 
-export const HUDDLE_RING = "/sounds/huddle-ping.m4a";
+export const HUDDLE_RING = `${import.meta.env.BASE_URL}sounds/huddle-ping.m4a`;
 
 /** One main-window player for both request surfaces; repeats one second after each clip. */
 export function createHuddleRing(

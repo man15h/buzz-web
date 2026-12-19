@@ -54,7 +54,7 @@ export function OnboardingScreen({
         {!welcome && (
           <img
             className={styles.cornerMark}
-            src="/welcome-bee.svg"
+            src={`${import.meta.env.BASE_URL}welcome-bee.svg`}
             alt="Buzz"
             draggable={false}
           />

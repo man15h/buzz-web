@@ -173,8 +173,8 @@ export function SidebarTour({
       pages={asks ? sidebarTourPages : untidyPages}
       anchor={anchor}
       backdrop={{
-        src: "/tour-card-bg.mp4",
-        poster: "/tour-card-bg-poster.jpg",
+        src: `${import.meta.env.BASE_URL}tour-card-bg.mp4`,
+        poster: `${import.meta.env.BASE_URL}tour-card-bg-poster.jpg`,
       }}
       side="right"
       align="center"

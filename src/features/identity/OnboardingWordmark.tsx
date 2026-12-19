@@ -136,7 +136,7 @@ export function OnboardingWordmark() {
       loaded = true;
       sync();
     };
-    image.src = "/buzz-wordmark.png";
+    image.src = `${import.meta.env.BASE_URL}buzz-wordmark.png`;
     reduced.addEventListener("change", sync);
     forced.addEventListener("change", sync);
     document.addEventListener("visibilitychange", sync);
@@ -158,7 +158,12 @@ export function OnboardingWordmark() {
       role="img"
       aria-label="Buzz"
     >
-      <img src="/buzz-wordmark.png" alt="" width="777" height="326" />
+      <img
+        src={`${import.meta.env.BASE_URL}buzz-wordmark.png`}
+        alt=""
+        width="777"
+        height="326"
+      />
       <canvas
         ref={canvasRef}
         aria-hidden="true"

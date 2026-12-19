@@ -40,7 +40,7 @@ export function EmbeddedActivity({
       ref={frame}
       className={styles.embeddedWidget}
       title="Live compute activity"
-      src="/compute-widget.html?embedded=true"
+      src={`${import.meta.env.BASE_URL}compute-widget.html?embedded=true`}
       onLoad={send}
     />
   );
