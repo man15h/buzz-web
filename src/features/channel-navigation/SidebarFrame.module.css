@@ -338,14 +338,14 @@
 /* Channel list rows (the cards frame) are 32px with no gap. Settings and
    page lists share the navigation wrapper, not cards, so keep 28px rows.
    Rows with a subtitle keep their own auto height. */
-/* biome-ignore lint/correctness/noUnknownPseudoClass: CSS Modules global selector targets the shared navigation row. */
-.cards
-  .sidebar
-  :global(.navigation-item[data-variant="row"]:not([data-multiline])) {
-  min-height: var(--size-control-sm);
-  height: var(--size-control-sm);
-}
-/* biome-ignore lint/correctness/noUnknownPseudoClass: CSS Modules global selector targets the shared navigation row. */
-.cards .sidebar :global(.navigation-section-rows) {
-  gap: 0;
+.cards .sidebar {
+  /* biome-ignore lint/correctness/noUnknownPseudoClass: CSS Modules global selector. */
+  & :global(.navigation-item[data-variant="row"]:not([data-multiline])) {
+    min-height: var(--size-control-sm);
+    height: var(--size-control-sm);
+  }
+  /* biome-ignore lint/correctness/noUnknownPseudoClass: CSS Modules global selector. */
+  & :global(.navigation-section-rows) {
+    gap: 0;
+  }
 }
