@@ -7,6 +7,7 @@ import {
   transientStatus,
 } from "../relay/errors";
 import { nativeCommunityRequest } from "./native-api";
+import { webCommunitiesEnabled, webCommunityRequest } from "./web-api";
 import { connectCommunityTransport, registerCommunity } from "./connection";
 import { settledRefusal, type SettledRefusal } from "./leave-protocol";
 import { registerBrokerCommunity } from "../relay/transport";
@@ -30,6 +31,8 @@ export async function communityRequest<T>(
 ): Promise<T> {
   if (nativeIdentityEnabled())
     return nativeCommunityRequest(id, route, body, signal) as Promise<T>;
+  if (webCommunitiesEnabled())
+    return webCommunityRequest(id, route, body, signal) as Promise<T>;
   signal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(25000)])
     : AbortSignal.timeout(25000);

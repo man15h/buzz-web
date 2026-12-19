@@ -336,7 +336,7 @@ export function webRelaySigner(community: string, viewer: string): Signer {
   };
 }
 
-async function webRelayInfo(origin: string, signal?: AbortSignal) {
+export async function webRelayInfo(origin: string, signal?: AbortSignal) {
   const response = await webRelayRequest(
     origin,
     "/",

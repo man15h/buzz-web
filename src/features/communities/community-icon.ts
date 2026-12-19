@@ -1,6 +1,8 @@
 import { registerBrokerCommunity } from "../relay/transport";
 import { nativeIdentityEnabled } from "../identity/service";
 import { nativeRelayInfo } from "../relay/native";
+import { webRelayInfo } from "../relay/web";
+import { webCommunitiesEnabled } from "./web-api";
 import { communityName, publishedCommunityName } from "./names";
 import { communityDestination } from "./destination";
 import type { Membership } from "./service";
@@ -58,6 +60,7 @@ export async function fetchCommunityPresentation(
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
   let info: unknown;
   if (nativeIdentityEnabled()) info = await nativeRelayInfo(id, bounded);
+  else if (webCommunitiesEnabled()) info = await webRelayInfo(id, bounded);
   else {
     await registerBrokerCommunity(id, bounded);
     const response = await fetch(

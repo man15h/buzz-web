@@ -142,10 +142,12 @@ function AllowForGood() {
 export function WebSignIn({
   identity,
   communities,
+  invites,
   children,
 }: {
   identity: WebIdentity;
   communities: AppServices["communities"];
+  invites: Pick<AppServices["invites"], "open">;
   children: ReactNode;
 }) {
   const phone = usePhone();
@@ -153,6 +155,8 @@ export function WebSignIn({
   const [url, setUrl] = useState(identity.community);
   const [invalid, setInvalid] = useState(false);
   const [community, setCommunity] = useState<string>();
+  // An invite link's code, claimed in the join dialog like on desktop.
+  const [code, setCode] = useState("");
   const client = useSyncExternalStore(
     communities.subscribe,
     communities.snapshot,
@@ -177,11 +181,15 @@ export function WebSignIn({
     if (opened.current || !community || !client.viewer) return;
     if (client.status === "loading") return;
     opened.current = true;
+    if (code) {
+      invites.open({ community, code }, client.viewer);
+      return;
+    }
     const { id, name } = communityDestination(community);
     if (client.selected === id) return;
     if (client.memberships.some((m) => m.id === id)) communities.select(id);
     else communities.joined({ id, name }, client.profile);
-  }, [community, client, communities]);
+  }, [community, code, client, communities, invites]);
 
   // The launch mark covers the window until something is ready to show; the
   // app clears it once it loads, a sign-in screen has to clear it itself.
@@ -198,6 +206,7 @@ export function WebSignIn({
     const asking = setTimeout(() => setStep("asking"), 1000);
     try {
       await identity.signIn(entered.origin);
+      setCode(entered.code);
       setCommunity(entered.origin);
     } catch {
       setStep("refused");

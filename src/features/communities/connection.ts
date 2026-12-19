@@ -5,9 +5,11 @@ import {
   registerBrokerCommunity,
 } from "../relay/transport";
 import { communityDestination } from "./destination";
+import { connectWebCommunity, webCommunitiesEnabled } from "./web-api";
 
 export function registerCommunity(id: string, signal?: AbortSignal) {
-  if (nativeIdentityEnabled()) {
+  // Both hosts reach the relay directly; only the broker needs registering.
+  if (nativeIdentityEnabled() || webCommunitiesEnabled()) {
     communityDestination(id);
     signal?.throwIfAborted();
     return Promise.resolve();
@@ -16,7 +18,7 @@ export function registerCommunity(id: string, signal?: AbortSignal) {
 }
 
 export function connectCommunityTransport(id: string, signal?: AbortSignal) {
-  return nativeIdentityEnabled()
-    ? connectNativeTransport(id, signal)
-    : connectBrokerTransport("", signal, id);
+  if (nativeIdentityEnabled()) return connectNativeTransport(id, signal);
+  if (webCommunitiesEnabled()) return connectWebCommunity(id, signal);
+  return connectBrokerTransport("", signal, id);
 }

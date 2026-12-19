@@ -1,0 +1,351 @@
+import { communityDestination } from "./destination";
+import { profilePictureError } from "../profiles/avatar-upload";
+import { joinPolicy as readJoinPolicy } from "./join-policy";
+import { leaveRefusal, leaveRequestTemplate } from "./leave-protocol";
+import {
+  adminReason,
+  inviteListPath,
+  inviteRequest,
+  memberCommand,
+  revokeRequest,
+} from "./admin-protocol";
+import { readRelayLibrary } from "../agents/relay-library";
+import { eventDto } from "../relay/events";
+import { RefusalError, refusalStatus } from "../relay/errors";
+import { readApiFailure } from "../relay/http-admission";
+import {
+  admitSignedRequest,
+  type ReadTransport,
+  type Signer,
+} from "../relay/transport";
+import type { PersonalProfile } from "./service";
+
+/** What a host supplies to answer community routes: the relay I/O and the
+ * viewer's signer. The routes themselves are the same on every host. */
+export type CommunityHost = {
+  relayInfo(
+    community: string,
+    signal: AbortSignal,
+  ): Promise<Record<string, unknown>>;
+  /** A request to the community's own origin, signed as the viewer. */
+  relayRequest(
+    community: string,
+    path: string,
+    body: unknown,
+    signal: AbortSignal,
+  ): Promise<Response>;
+  signer(community: string): Pick<Signer, "getPublicKey" | "signEvent">;
+  connect(community: string, signal: AbortSignal): Promise<ReadTransport>;
+  /** Only the desktop can resolve an agent's community. */
+  resolveAgentCommunity?(
+    community: string,
+    target: Record<string, unknown>,
+  ): Promise<unknown>;
+};
+
+/** A kind:0's signing time: now, or just after the one it replaces, so the
+ * replacement never ties with it and loses on the lower event id. */
+function signedAfter(after: unknown) {
+  const now = Math.floor(Date.now() / 1000);
+  return Number.isSafeInteger(after)
+    ? Math.max(now, (after as number) + 1)
+    : now;
+}
+
+export async function hostCommunityRequest(
+  host: CommunityHost,
+  community: string,
+  route: string,
+  body?: unknown,
+  caller?: AbortSignal,
+): Promise<unknown> {
+  const signal = AbortSignal.any([
+    ...(caller ? [caller] : []),
+    AbortSignal.timeout(25_000),
+  ]);
+  if (route === "query") return signedQuery(host, community, body, signal);
+  if (route === "agent-inventory") {
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      Object.keys(body).length !== 0
+    )
+      throw new Error("Explicit owner community resolution required");
+    // Discovery reads the owner's records only; it grants no setup or custody.
+    const owner = await host.signer(community).getPublicKey();
+    const inventory = await readRelayLibrary(
+      {
+        read: async (filters) =>
+          (await signedQuery(host, community, filters, signal)).map(eventDto),
+      },
+      owner,
+      signal,
+    );
+    return { identities: inventory.identities.map(({ pubkey }) => pubkey) };
+  }
+  if (route === "info") {
+    // Independent reads: issue both at once rather than paying two round trips.
+    const discovery = host.relayInfo(community, signal);
+    const joinPolicy = host.relayRequest(
+      community,
+      "/api/join-policy",
+      undefined,
+      signal,
+    );
+    // A discovery failure is reported first; the policy outcome is then unused.
+    joinPolicy.catch(() => {});
+    const info = await discovery;
+    const response = await joinPolicy;
+    return {
+      membershipRequired:
+        Array.isArray(info.supported_nips) && info.supported_nips.includes(43),
+      name: typeof info.name === "string" ? info.name : undefined,
+      icon: typeof info.icon === "string" ? info.icon : undefined,
+      policy:
+        response.status === 404
+          ? null
+          : readJoinPolicy(await readResponse(response)),
+    };
+  }
+  if (route === "session") {
+    const transport = await host.connect(community, signal);
+    return { viewer: transport.viewer, relayAuthor: transport.relayAuthor };
+  }
+  if (route === "claim" || route === "accept-policy") {
+    const input = body as
+      | {
+          code?: unknown;
+          policy_version?: unknown;
+          age_confirmed?: unknown;
+          policy_receipt?: unknown;
+        }
+      | undefined;
+    if (
+      !input ||
+      typeof input.code !== "string" ||
+      !/^[a-zA-Z0-9._-]{1,256}$/.test(input.code)
+    )
+      throw new Error("Invalid invite code");
+    const value =
+      route === "claim"
+        ? { code: input.code, policy_receipt: input.policy_receipt }
+        : {
+            code: input.code,
+            policy_version: input.policy_version,
+            age_confirmed: input.age_confirmed === true,
+          };
+    const result = await readResponse(
+      await host.relayRequest(
+        community,
+        `/api/invites/${route}`,
+        value,
+        signal,
+      ),
+    );
+    if (
+      route === "accept-policy" &&
+      (typeof result.receipt !== "string" || !result.receipt)
+    )
+      throw new Error("Policy acceptance was not confirmed");
+    return result;
+  }
+  if (route === "resolve-agent-community") {
+    const target = body as
+      | { owner?: unknown; pubkey?: unknown; confirmed?: unknown }
+      | undefined;
+    if (
+      !target ||
+      typeof target.owner !== "string" ||
+      typeof target.pubkey !== "string" ||
+      !/^[0-9a-f]{64}$/.test(target.owner) ||
+      !/^[0-9a-f]{64}$/.test(target.pubkey) ||
+      target.owner === target.pubkey ||
+      Object.keys(target).length !== 3 ||
+      target.confirmed !== true
+    )
+      throw new Error("Explicit owner community resolution required");
+    signal.throwIfAborted();
+    if (!host.resolveAgentCommunity)
+      throw new Error("This operation is unavailable on this connection");
+    return host.resolveAgentCommunity(community, target);
+  }
+  if (route === "invite") {
+    return readResponse(
+      await host.relayRequest(
+        community,
+        "/api/invites",
+        inviteRequest(body),
+        signal,
+      ),
+      adminReason,
+    );
+  }
+  if (route === "invites") {
+    // The host signs this owner/admin read; the cursor is the relay's.
+    return readResponse(
+      await host.relayRequest(
+        community,
+        inviteListPath(body),
+        undefined,
+        signal,
+      ),
+      adminReason,
+    );
+  }
+  if (route === "invite-revoke") {
+    return readResponse(
+      await host.relayRequest(
+        community,
+        "/api/invites/revoke",
+        revokeRequest(body),
+        signal,
+      ),
+      adminReason,
+    );
+  }
+  if (route === "profile") {
+    const profile = body as PersonalProfile & {
+      existing?: Record<string, unknown>;
+      handle?: unknown;
+      after?: unknown;
+      protected?: unknown;
+    };
+    if (
+      !profile ||
+      typeof profile.name !== "string" ||
+      !profile.name.trim() ||
+      profile.name.length > 100 ||
+      (profile.handle !== undefined &&
+        (typeof profile.handle !== "string" ||
+          !profile.handle.trim() ||
+          profile.handle.length > 100)) ||
+      typeof profile.picture !== "string" ||
+      profilePictureError(profile.picture) ||
+      (profile.about !== undefined &&
+        (typeof profile.about !== "string" || profile.about.length > 500))
+    )
+      throw new RefusalError(
+        "Check your profile name, picture and description",
+      );
+    const content = JSON.stringify({
+      ...profile.existing,
+      name: ((profile.handle as string | undefined) ?? profile.name).trim(),
+      display_name: profile.name.trim(),
+      picture: profile.picture,
+      about: (
+        profile.about ??
+        (typeof profile.existing?.about === "string"
+          ? profile.existing.about
+          : "")
+      ).trim(),
+    });
+    if (new TextEncoder().encode(content).length > 16000)
+      throw new RefusalError("Profile too large");
+    const event = await host.signer(community).signEvent({
+      kind: 0,
+      created_at: signedAfter(profile.after),
+      tags: profile.protected === true ? [["-"]] : [],
+      content,
+    });
+    const response = await host.relayRequest(
+      community,
+      "/events",
+      event,
+      signal,
+    );
+    const result = await readResponse(response).catch((error: unknown) => {
+      throw response.ok || !refusalStatus(response.status)
+        ? error
+        : new RefusalError(
+            error instanceof Error ? error.message : String(error),
+          );
+    });
+    if (result.event_id !== event.id || result.accepted !== true)
+      throw new RefusalError("Profile publication was not confirmed");
+    return result;
+  }
+  if (route === "member") {
+    // The relay decides each change; only its allowed refusals come back verbatim.
+    const event = await host.signer(community).signEvent(memberCommand(body));
+    const result = await readResponse(
+      await host.relayRequest(community, "/events", event, signal),
+      adminReason,
+    );
+    if (result.event_id !== event.id || typeof result.accepted !== "boolean")
+      throw new Error("Member change could not be confirmed");
+    return result;
+  }
+  if (route === "leave") {
+    // The membership refusals come back verbatim so the caller can tell an
+    // already-absent membership from a failed request.
+    const event = await host
+      .signer(community)
+      .signEvent(leaveRequestTemplate());
+    const result = await readResponse(
+      await host.relayRequest(community, "/events", event, signal),
+      leaveRefusal,
+    );
+    if (result.event_id !== event.id || result.accepted !== true)
+      throw new Error("The leave request was not confirmed");
+    return result;
+  }
+  throw new Error("This operation is unavailable on the packaged connection");
+}
+
+/** A signed scoped read for any joined community; it acquires no relay session. */
+async function signedQuery(
+  host: CommunityHost,
+  community: string,
+  filters: unknown,
+  signal: AbortSignal,
+): Promise<unknown[]> {
+  if (!Array.isArray(filters) || !filters.length)
+    throw new Error("Invalid community query");
+  const origin = communityDestination(community).url;
+  const viewer = await host.signer(origin).getPublicKey();
+  const response = await admitSignedRequest(
+    origin,
+    viewer,
+    () => host.relayRequest(origin, "/query", filters, signal),
+    signal,
+    undefined,
+    "read",
+  );
+  signal.throwIfAborted();
+  if (!response.ok) throw new Error((await readApiFailure(response)).error);
+  const text = await response.text();
+  if (new TextEncoder().encode(text).length > 8 * 1024 * 1024)
+    throw new Error("Community query response is too large");
+  const events: unknown = JSON.parse(text);
+  if (!Array.isArray(events)) throw new Error("Invalid community query");
+  return events;
+}
+
+/** Exact invite admission refusal codes (buzz-relay api/invites.rs). */
+function admissionRefusal(result: unknown) {
+  const body = result as { error?: unknown; reason?: unknown } | null;
+  return [
+    "invite_expired",
+    "invite_exhausted",
+    "invite_invalid",
+    "join_policy_required",
+    "join_policy_not_accepted",
+  ].find((value) => body?.error === value || body?.reason === value);
+}
+
+async function readResponse(
+  response: Response,
+  refusal: (result: unknown) => string | undefined = admissionRefusal,
+): Promise<Record<string, unknown>> {
+  // A body that is not JSON (proxy HTML, plain text) is never shown: it maps to
+  // the status-based failure or, on success, an invalid response.
+  const result: unknown = await response.json().catch(() => undefined);
+  if (!response.ok)
+    throw new Error(
+      refusal(result) ?? `Community request failed (${response.status})`,
+    );
+  if (!result || typeof result !== "object" || Array.isArray(result))
+    throw new Error("Invalid community response");
+  return result as Record<string, unknown>;
+}

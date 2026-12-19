@@ -154,6 +154,7 @@ export function App({ services }: { services: AppServices }) {
           <WebSignIn
             identity={services.webIdentity}
             communities={services.communities}
+            invites={services.invites}
           >
             <ConnectedApp services={services} />
           </WebSignIn>
