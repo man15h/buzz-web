@@ -24,7 +24,8 @@ function viewer() {
 
 const webHost: CommunityHost = {
   relayInfo: webRelayInfo,
-  relayRequest: (community, path, body, signal) =>
+  // Async, so a signed-out request rejects like any other failed request.
+  relayRequest: async (community, path, body, signal) =>
     webRelayRequest(community, path, viewer(), body, signal),
   signer: (community) => webRelaySigner(community, viewer()),
   connect: (community, signal) => connectWebCommunity(community, signal),

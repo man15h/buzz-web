@@ -58,7 +58,9 @@ test("a profile edit publishes the extension's kind:0 to the relay itself", asyn
     { lud16: "kept@example.org" },
   );
   expect(sent).toHaveLength(1);
-  const [{ url, auth, body }] = sent;
+  const [first] = sent;
+  if (!first) throw new Error("Nothing was sent");
+  const { url, auth, body } = first;
   expect(url).toBe(`${RELAY}/events`);
   expect(auth).toMatchObject({ kind: 27235, pubkey: viewer });
   const event = body as Parameters<typeof verifyEvent>[0];
