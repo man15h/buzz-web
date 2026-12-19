@@ -1,0 +1,52 @@
+name: Web image
+
+# Builds the static web app (`pnpm build:web`) and publishes it as an nginx
+# image: ghcr.io/<owner>/<repo>:sha-<commit> and :main. Pull requests that
+# touch the image only build it.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - Dockerfile.web
+      - web/**
+      - .github/workflows/web-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - name: Build the web app
+        env:
+          BUZZ_WEB: "1"
+        run: ./bin/pnpm build
+      - name: Build the image
+        run: docker build -f Dockerfile.web -t buzz-web .
+      - name: Publish the image
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "sha-$GITHUB_SHA" main; do
+            docker tag buzz-web "$image:$tag"
+            docker push "$image:$tag"
+          done
