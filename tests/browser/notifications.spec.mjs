@@ -839,12 +839,19 @@ test("an installed producer shares policy and OS click navigation, including aft
   );
   await openPluginView(page, "Installed plugins");
   await pluginAction(page, "Notification fixture").click();
-  expect(
-    await page.evaluate((input) => window.fixtureNotify(input), {
-      ...input,
-      sourceKey: "stale",
-    }),
-  ).toBe(false);
+  // Disabling settles after the click returns; the browser store reads
+  // IndexedDB first, so wait for the plugin to stop before submitting.
+  await expect(
+    pluginAction(page, "Notification fixture"),
+  ).toHaveAccessibleName(/^Enable /);
+  await expect
+    .poll(() =>
+      page.evaluate((input) => window.fixtureNotify(input), {
+        ...input,
+        sourceKey: "stale",
+      }),
+    )
+    .toBe(false);
   await page.evaluate(() => window.notificationEvents[0].onclick());
   await expect(
     page.getByRole("heading", { name: "Appearance", exact: true }),
