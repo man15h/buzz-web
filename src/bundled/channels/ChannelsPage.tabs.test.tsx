@@ -2326,7 +2326,9 @@ it("leads a thread tab's menu with plugin items, read each time it opens", async
       run,
     },
   ];
-  const none = { snapshot: () => [], subscribe: () => () => {} };
+  // A snapshot must return the same array each read, or React re-renders forever.
+  const nothing: never[] = [];
+  const none = { snapshot: () => nothing, subscribe: () => () => {} };
   const h = await page(
     "stream",
     undefined,

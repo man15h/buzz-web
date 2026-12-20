@@ -49,9 +49,7 @@ it("renders title bar rows, isolating one that fails", () => {
 it("leaves the row container empty while no row renders anything", () => {
   const { container } = render(
     <div>
-      <PanelTitleBarRows
-        panels={[panel("plain"), panel("idle", () => null)]}
-      />
+      <PanelTitleBarRows panels={[panel("plain"), panel("idle", () => null)]} />
     </div>,
   );
   expect(container.firstElementChild).toBeEmptyDOMElement();
