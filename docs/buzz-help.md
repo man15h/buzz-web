@@ -820,10 +820,12 @@ saved in that browser only. Opening **Plugins** checks each plugin installed
 from Git, at most once every five minutes, and **Installed** shows **Update**
 when its branch has moved. Its details name the repository, branch and installed
 commit, and adding the same repository and folder again offers **Update** too.
-Updating keeps the plugin on or off and keeps its settings. Choose **Reinstall**
-when a listing moves to a newer commit to review the update. Installing from a
-folder, a link or another Git host, and background update checks, need the
-desktop app.
+Updating keeps the plugin on or off and keeps its settings. A Marketplace
+plugin follows its listing’s branch the same way, so **Update** can offer a
+commit newer than the listing, as **Check for updates** does on desktop. Choose
+**Reinstall** when a listing moves to a newer commit to review the update.
+Installing from a folder, a link or another Git host, and background update
+checks, need the desktop app.
 
 The Notes reader is no longer bundled. When it becomes available in the
 Marketplace, install and enable it on desktop to restore **Shared notes**.

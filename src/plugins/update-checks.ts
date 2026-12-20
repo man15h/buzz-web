@@ -101,6 +101,8 @@ export function createPluginUpdateChecks(imports: PluginImports | undefined) {
     plugin: PluginInfo,
     authorize?: Authorize,
     folderEligible: () => boolean = () => true,
+    /** A failed check leaves the last good result in place. */
+    { keepLastResult = false }: { keepLastResult?: boolean } = {},
   ): Promise<void> {
     const source = plugin.updateSource;
     if (
@@ -129,7 +131,8 @@ export function createPluginUpdateChecks(imports: PluginImports | undefined) {
         (snapshot[id]?.sequence ?? 0) > request.sequence)
     ) {
       await request.promise.catch(() => {});
-      if (active()) return check(plugin, authorize, folderEligible);
+      if (active())
+        return check(plugin, authorize, folderEligible, { keepLastResult });
       return;
     }
     if (!request) {
@@ -174,6 +177,10 @@ export function createPluginUpdateChecks(imports: PluginImports | undefined) {
       checkedAt: previous?.checkedAt,
       release: previous?.release,
       error: null,
+      ...(keepLastResult && {
+        candidate: previous?.candidate,
+        commit: previous?.commit,
+      }),
     };
     if ((snapshot[id]?.sequence ?? 0) > request.sequence) return;
     publish(id, next);
@@ -205,6 +212,15 @@ export function createPluginUpdateChecks(imports: PluginImports | undefined) {
       }
     } catch (reason) {
       error = String(reason);
+    }
+    const lastGood =
+      keepLastResult &&
+      !!error &&
+      previous?.release !== undefined &&
+      !previous.error;
+    if (lastGood && current() && snapshot[id]?.sequence === request.sequence) {
+      publish(id, { ...snapshot[id], checking: false });
+      return;
     }
     if (current() && snapshot[id]?.sequence === request.sequence)
       publish(id, {
@@ -265,6 +281,31 @@ export function createPluginUpdateChecks(imports: PluginImports | undefined) {
   };
 }
 export type PluginUpdateChecks = ReturnType<typeof createPluginUpdateChecks>;
+
+/** Checks each Git plugin the browser installed, at most once per interval:
+ * GitHub answers about 60 unauthenticated reads an hour. A failed check keeps
+ * the last good result. */
+export function createBrowserGitChecks(interval = 5 * 60_000) {
+  const checkedAt = new Map<string, number>();
+  return (
+    checks: PluginUpdateChecks,
+    plugins: readonly PluginInfo[],
+    now = Date.now(),
+  ) => {
+    for (const plugin of plugins) {
+      const source = plugin.updateSource;
+      if (plugin.source !== "external" || !source || !("repository" in source))
+        continue;
+      const id = plugin.manifest.id;
+      if (now - (checkedAt.get(id) ?? Number.NEGATIVE_INFINITY) < interval)
+        continue;
+      checkedAt.set(id, now);
+      void checks.check(plugin, undefined, undefined, {
+        keepLastResult: true,
+      });
+    }
+  };
+}
 
 // The imports adapter belongs to the plugin manager, which outlives Settings visits.
 const sharedChecks = new WeakMap<PluginImports, PluginUpdateChecks>();
