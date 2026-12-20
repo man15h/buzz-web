@@ -184,4 +184,7 @@ export type InstallOptions = Readonly<{
   userOrigin?: string | undefined;
 }>;
 /** The browser's Git import: public GitHub repositories at a full commit only. */
-export type GitImports = Pick<PluginImports, "git" | "install" | "discard">;
+export type GitImports = Pick<
+  PluginImports,
+  "git" | "checkGit" | "install" | "discard"
+>;

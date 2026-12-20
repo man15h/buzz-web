@@ -268,6 +268,7 @@ export function createPluginStorage(
   // The browser reads public GitHub plugins at a pinned commit, and nothing else.
   const gitImports: GitImports | undefined = browserStore && {
     git: browserStore.git,
+    checkGit: browserStore.checkGit,
     install: async (token, path, options) => {
       await browserStore.install(token, path, options);
       return browserCatalog();

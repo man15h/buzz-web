@@ -857,6 +857,7 @@ export function PluginAccessReview({
   deviceEnv: providedDeviceEnv,
   onRetryDeviceEnv,
   userOrigin,
+  browser = false,
 }: {
   manifest: PluginManifest;
   previousManifest?: PluginManifest | undefined;
@@ -869,6 +870,8 @@ export function PluginAccessReview({
   onRetryDeviceEnv?: (() => void) | undefined;
   /** The server address entered for `host.userOrigin`, once it is valid. */
   userOrigin?: string | undefined;
+  /** The plugin runs in this browser page rather than on the computer. */
+  browser?: boolean;
 }) {
   const agents = useContext(AgentsContext);
   const types = useSyncExternalStore(
@@ -1021,8 +1024,9 @@ export function PluginAccessReview({
       )}
       {updating ? (
         <p className="mt-0 mb-4 text-body-sm text-muted" role="note">
-          Plugins can access your computer beyond these declarations. Only
-          update code you trust.
+          {browser
+            ? "On the web, a plugin runs inside this page and can read what you see in Buzz. Only update code you trust."
+            : "Plugins can access your computer beyond these declarations. Only update code you trust."}
         </p>
       ) : (
         <ComputerAccessAccordion accordionKey={`computer-${manifest.id}`} />

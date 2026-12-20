@@ -156,3 +156,58 @@ it("installs a pinned plugin disabled, runs it once enabled, keeps it across ope
   expect(await plugin(reopened)).toBeUndefined();
   expect(records.rows.size).toBe(0);
 });
+
+it("checks the branch head without holding a preview, then updates in place and keeps the switch", async () => {
+  const next = "9".repeat(40);
+  const nextRaw = raw.replace(commit, next);
+  const moved: Record<string, string> = {
+    ...files,
+    "https://api.github.com/repos/example-org/plugins/commits/refs/heads/main":
+      next,
+    [`${nextRaw}/manifest.json`]: files[`${raw}/manifest.json`] ?? "",
+    [`${nextRaw}/plugin.js`]: "export function apply() { return 2; }",
+  };
+  const records = memoryRecords();
+  const movedFetch = async (url: string | URL | Request) =>
+    String(url) in moved
+      ? new Response(moved[String(url)])
+      : new Response("", { status: 404 });
+  const storage = createPluginStorage(bundled, {
+    records,
+    fetch: movedFetch as never,
+  });
+  const pinned = await storage.gitImports?.git(repository, "main", undefined, {
+    commit,
+    path: "counter",
+  });
+  await storage.gitImports?.install(pinned?.token ?? "", "counter");
+  await storage.changePlugin("enable", "example.counter");
+  const installed = await plugin(storage);
+
+  const check = await storage.gitImports?.checkGit(
+    repository,
+    "main",
+    undefined,
+    { path: "counter" },
+  );
+  expect(check?.commit).toBe(next);
+  expect(check?.candidates[0]?.revision).not.toBe(installed?.revision);
+  await expect(
+    storage.gitImports?.install(check?.token ?? "", "counter"),
+  ).rejects.toThrow("expired");
+
+  const update = await storage.gitImports?.git(repository, "main", undefined, {
+    path: "counter",
+  });
+  await storage.gitImports?.install(update?.token ?? "", "counter");
+  expect(await plugin(storage)).toMatchObject({
+    enabled: true,
+    revision: check?.candidates[0]?.revision,
+    updateSource: {
+      repository,
+      reference: "main",
+      path: "counter",
+      commit: next,
+    },
+  });
+});
