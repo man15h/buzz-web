@@ -4837,3 +4837,100 @@ it("waits for saved device-wide variable names before enabling approval for a ne
     delete host.__TAURI_INTERNALS__;
   }
 });
+
+function browserReaddHarness(installed: PluginInfo) {
+  const git = vi.fn(async () => requestedPreview(pinned, ["plugins/b"]));
+  const installImport = vi.fn(async () => true);
+  const change = vi.fn(async () => true);
+  const onOpenInstalled = vi.fn();
+  const manager = {
+    gitImports: {
+      git,
+      checkGit: vi.fn(async () => null),
+      install: vi.fn(async () => {}),
+      discard: vi.fn(async () => {}),
+    },
+    installImport,
+    change,
+    snapshot: () => readySnapshot([installed]),
+  } as unknown as PluginManager;
+  const element = (
+    <PluginImport
+      initialGit={{
+        repository: "https://example.com/plugins.git",
+        reference: "v1",
+        path: "plugins/b",
+      }}
+      plugins={manager}
+      catalog={{ profile: "test", location: "test", plugins: [installed] }}
+      busy={false}
+      onOpenInstalled={onOpenInstalled}
+    />
+  );
+  return { installImport, change, onOpenInstalled, element };
+}
+const installedInBrowser = (commit: string, revision: string) =>
+  installedFromLink({
+    revision,
+    updateSource: {
+      repository: "https://example.com/plugins.git",
+      reference: "v1",
+      path: "plugins/b",
+      commit,
+    },
+  });
+
+it("on the web, offers Update when the same source is added again after its branch moved", async () => {
+  const { installImport, change, element } = browserReaddHarness(
+    installedInBrowser("a".repeat(40), "older"),
+  );
+  render(element);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Already installed",
+  });
+  expect(dialog).toHaveTextContent(
+    "Requested is already installed from this repository, at commit aaaaaaaaaaaa.",
+  );
+  expect(dialog).toHaveTextContent("The v1 branch is now at 0123456789ab.");
+  expect(screen.queryByRole("button", { name: "Open details" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  const review = await screen.findByRole("dialog", {
+    name: "Update Requested",
+  });
+  expect(review).toHaveTextContent(
+    "Installed at commit aaaaaaaaaaaa. The v1 branch is now at 0123456789ab.",
+  );
+  expect(review).toHaveTextContent(
+    "On the web, a plugin runs inside this page",
+  );
+  expect(screen.queryByRole("switch", { name: "Enable plugin" })).toBeNull();
+  fireEvent.click(within(review).getByRole("button", { name: "Update" }));
+  await waitFor(() =>
+    expect(installImport).toHaveBeenCalledExactlyOnceWith(
+      "requested-token",
+      "plugins/b",
+    ),
+  );
+  expect(change).not.toHaveBeenCalled();
+});
+
+it("on the web, offers Open details when the same source is added again at the installed commit", async () => {
+  const { installImport, onOpenInstalled, element } = browserReaddHarness(
+    installedInBrowser(pinned, "revision-plugins/b"),
+  );
+  render(element);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Already installed",
+  });
+  expect(dialog).toHaveTextContent(
+    "Requested is already installed from this repository, at commit 0123456789ab, the latest on this branch.",
+  );
+  expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Open details" }));
+  await waitFor(() =>
+    expect(onOpenInstalled).toHaveBeenCalledExactlyOnceWith(
+      "example.requested",
+    ),
+  );
+  expect(installImport).not.toHaveBeenCalled();
+});

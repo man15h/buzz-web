@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import {
+  createBrowserGitChecks,
   createPluginUpdateChecks,
   pluginUpdateCheck,
   pluginUpdateAvailable,
@@ -501,4 +502,30 @@ it("treats a same-revision candidate that grants stripped process agentEnv as an
 
   const reviewed: PluginInfo = { ...unreviewed, manifest: manifestWith(true) };
   expect(pluginUpdateAvailable(checks.snapshot(), reviewed)).toBe(false);
+});
+
+it("checks browser Git plugins once per interval and keeps an update a failed re-check can't read", async () => {
+  const checkGit = vi.fn(async () => preview("new"));
+  const checks = createPluginUpdateChecks({
+    checkGit,
+  } as unknown as PluginImports);
+  const run = createBrowserGitChecks(300_000);
+  const installed = plugin();
+  run(checks, [installed], 0);
+  await vi.waitFor(() =>
+    expect(pluginUpdateAvailable(checks.snapshot(), installed)).toBe(true),
+  );
+  // Opening Plugins again inside the interval reads nothing.
+  run(checks, [installed], 299_999);
+  expect(checkGit).toHaveBeenCalledOnce();
+
+  checkGit.mockRejectedValueOnce(new Error("GitHub answered 403"));
+  run(checks, [installed], 300_000);
+  await vi.waitFor(() => expect(checkGit).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() =>
+    expect(pluginUpdateCheck(checks.snapshot(), installed)?.checking).toBe(
+      false,
+    ),
+  );
+  expect(pluginUpdateAvailable(checks.snapshot(), installed)).toBe(true);
 });

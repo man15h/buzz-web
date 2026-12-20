@@ -105,6 +105,7 @@ import {
   SidebarRightIcon,
 } from "../shared/design-system/icons/index";
 import {
+  createBrowserGitChecks,
   sharedPluginUpdateChecks,
   pluginUpdateAvailable,
   type PluginUpdateChecks,
@@ -607,9 +608,8 @@ const noSpeechProviders = () => noSpeechChoices;
 const PLUGIN_DETAILS = "settings.pluginDetails";
 const PLUGIN_SCROLL = "settings.pluginScroll";
 
-// When this tab last read each browser Git plugin's branch, by plugin ID.
-const browserCheckedAt = new Map<string, number>();
-const BROWSER_CHECK_INTERVAL_MS = 5 * 60_000;
+// Shared by every Settings visit in this tab.
+const checkBrowserGitPlugins = createBrowserGitChecks();
 function pluginActionLabel(plugin: PluginInfo, access: AdminAccessState) {
   if (plugin.enabled) return "Disable";
   if (restrictedPlugin(plugin) && access !== "allowed")
@@ -1716,23 +1716,11 @@ export function Settings({
     updateChecks.subscribe,
     updateChecks.snapshot,
   );
-  // The browser has no background check, so opening Plugins reads each Git
-  // plugin's branch, at most once per interval: GitHub answers about 60
-  // unauthenticated reads an hour.
+  // The browser has no background check; opening Plugins checks Git plugins.
   const browserChecks = !imports && !!plugins.gitImports;
   useEffect(() => {
-    if (!browserChecks || selected !== "plugins") return;
-    const now = Date.now();
-    for (const plugin of pluginInventory.installed) {
-      const source = plugin.updateSource;
-      if (plugin.source !== "external" || !source || !("repository" in source))
-        continue;
-      const id = plugin.manifest.id;
-      if (now - (browserCheckedAt.get(id) ?? 0) < BROWSER_CHECK_INTERVAL_MS)
-        continue;
-      browserCheckedAt.set(id, now);
-      void updateChecks.check(plugin);
-    }
+    if (browserChecks && selected === "plugins")
+      checkBrowserGitPlugins(updateChecks, pluginInventory.installed);
   }, [browserChecks, selected, pluginInventory.installed, updateChecks]);
   const [pluginProduct, setPluginProduct] = useState<string>();
   const [checkout, setCheckout] = useState<PublisherMarketplaceListing>();
