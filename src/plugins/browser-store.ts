@@ -401,19 +401,19 @@ export function createBrowserPluginStore({
 
   /** Reads the plugin at `scope.path` of `scope.commit` once `reference`
    * holds it. Without a commit, reads the one `reference` names now. */
-  async function git(
+  async function readGit(
     repository: string,
     reference: string,
-    _authorization?: string,
     scope?: GitScope,
-  ): Promise<ImportPreview> {
+  ): Promise<Omit<BrowserPluginRecord, "enabled">> {
     const repo = scope?.follow ? null : githubRepository(repository);
     const commit =
       scope?.commit ?? (repo ? await head(repo.api, reference) : undefined);
     const located = repo && browserGitSource(repository, commit, scope?.path);
     if (!located || !commit) throw new Error(unsupported);
     const { path, api, base } = located;
-    await onReference(api, commit, reference);
+    // A commit just read from `reference` is on it; a given one needs checking.
+    if (scope?.commit) await onReference(api, commit, reference);
     const manifestText = await read(`${base}/manifest.json`);
     if (manifestText === null)
       throw new Error(`This commit has no plugin at ${path}.`);
@@ -442,21 +442,25 @@ export function createBrowserPluginStore({
     if (bytes(artifact) > LIMIT)
       throw new Error("Plugin artifact exceeds 8 MiB");
     const revision = await sha256(artifact);
-    const token = crypto.randomUUID();
-    pending.set(token, {
+    return {
       id: manifest.id,
       manifest,
       code,
       revision,
       source: { repository, reference, path, commit },
-    });
+    };
+  }
+  function preview(
+    token: string,
+    { manifest, revision, source }: Omit<BrowserPluginRecord, "enabled">,
+  ): ImportPreview {
     return {
       token,
-      source: repository,
-      commit,
+      source: source.repository,
+      commit: source.commit,
       candidates: [
         {
-          path,
+          path: source.path,
           manifest,
           revision,
           publisher: null,
@@ -467,6 +471,26 @@ export function createBrowserPluginStore({
       ],
       warnings: [],
     };
+  }
+  async function git(
+    repository: string,
+    reference: string,
+    _authorization?: string,
+    scope?: GitScope,
+  ): Promise<ImportPreview> {
+    const record = await readGit(repository, reference, scope);
+    const token = crypto.randomUUID();
+    pending.set(token, record);
+    return preview(token, record);
+  }
+  /** Reads like `git` without holding a preview to install. */
+  async function checkGit(
+    repository: string,
+    reference: string,
+    _authorization?: string,
+    scope?: GitScope,
+  ): Promise<ImportPreview> {
+    return preview("", await readGit(repository, reference, scope));
   }
 
   /** Saves a previewed plugin; a new one starts disabled, an update keeps its
@@ -499,6 +523,7 @@ export function createBrowserPluginStore({
 
   return {
     git,
+    checkGit,
     install,
     discard: async (token: string) => {
       pending.delete(token);

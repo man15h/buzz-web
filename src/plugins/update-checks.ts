@@ -20,6 +20,8 @@ export type UpdateCheck = {
   release: PluginRelease | undefined;
   error: string | null;
   candidate?: ImportPreview["candidates"][number] | undefined;
+  /** The commit a Git check read, when the host reports one. */
+  commit?: string | null | undefined;
 };
 type Snapshot = Readonly<Record<string, UpdateCheck>>;
 const identity = (plugin: PluginInfo) => JSON.stringify(plugin.updateSource);
@@ -177,6 +179,7 @@ export function createPluginUpdateChecks(imports: PluginImports | undefined) {
     publish(id, next);
     let release: PluginRelease | undefined;
     let candidate: ImportPreview["candidates"][number] | undefined;
+    let commit: string | null | undefined;
     let error: string | null = null;
     try {
       const result = await request.promise;
@@ -185,6 +188,7 @@ export function createPluginUpdateChecks(imports: PluginImports | undefined) {
         // A saved-folder check reads the plugin itself, so it can be reviewed.
         if ("manifest" in result) candidate = result;
       } else {
+        commit = result?.commit;
         candidate = (
           result && "candidates" in result ? result.candidates : []
         ).find((item) => item.manifest.id === id && item.path === source.path);
@@ -210,6 +214,7 @@ export function createPluginUpdateChecks(imports: PluginImports | undefined) {
           release,
           error,
           candidate,
+          commit,
           checkedAt: error ? undefined : Date.now(),
         }),
       });

@@ -109,6 +109,7 @@ import {
   pluginUpdateAvailable,
   type PluginUpdateChecks,
 } from "../plugins/update-checks";
+import { gitOnlyImports } from "../plugins/git-only-imports";
 import {
   canRetryPlugin,
   pluginEnabled,
@@ -606,6 +607,9 @@ const noSpeechProviders = () => noSpeechChoices;
 const PLUGIN_DETAILS = "settings.pluginDetails";
 const PLUGIN_SCROLL = "settings.pluginScroll";
 
+// When this tab last read each browser Git plugin's branch, by plugin ID.
+const browserCheckedAt = new Map<string, number>();
+const BROWSER_CHECK_INTERVAL_MS = 5 * 60_000;
 function pluginActionLabel(plugin: PluginInfo, access: AdminAccessState) {
   if (plugin.enabled) return "Disable";
   if (restrictedPlugin(plugin) && access !== "allowed")
@@ -1091,7 +1095,7 @@ function PluginDetails({
       )}
       {!listing && sourceDetails}
       {plugin.source === "external" &&
-        plugins.imports &&
+        (plugins.imports || plugins.gitImports) &&
         !managed &&
         !(plugin.updateSource && "url" in plugin.updateSource) && (
           <PluginImport
@@ -1703,14 +1707,33 @@ export function Settings({
     return { installed, bundled, core };
   }, [catalog?.plugins, pluginsPage, tabPlacements]);
   const imports = plugins.imports;
+  const updateImports = imports ?? gitOnlyImports(plugins.gitImports);
   const updateChecks = useMemo(
-    () => sharedPluginUpdateChecks(imports),
-    [imports],
+    () => sharedPluginUpdateChecks(updateImports),
+    [updateImports],
   );
   const updateSnapshot = useSyncExternalStore(
     updateChecks.subscribe,
     updateChecks.snapshot,
   );
+  // The browser has no background check, so opening Plugins reads each Git
+  // plugin's branch, at most once per interval: GitHub answers about 60
+  // unauthenticated reads an hour.
+  const browserChecks = !imports && !!plugins.gitImports;
+  useEffect(() => {
+    if (!browserChecks || selected !== "plugins") return;
+    const now = Date.now();
+    for (const plugin of pluginInventory.installed) {
+      const source = plugin.updateSource;
+      if (plugin.source !== "external" || !source || !("repository" in source))
+        continue;
+      const id = plugin.manifest.id;
+      if (now - (browserCheckedAt.get(id) ?? 0) < BROWSER_CHECK_INTERVAL_MS)
+        continue;
+      browserCheckedAt.set(id, now);
+      void updateChecks.check(plugin);
+    }
+  }, [browserChecks, selected, pluginInventory.installed, updateChecks]);
   const [pluginProduct, setPluginProduct] = useState<string>();
   const [checkout, setCheckout] = useState<PublisherMarketplaceListing>();
   const [completedSetup, setCompletedSetup] = useState<PluginSetup>();
@@ -1779,7 +1802,7 @@ export function Settings({
   // Count the full inventory even while browsing All or searching Installed.
   const installedUpdateIds = useMemo(() => {
     const ids = new Set<string>();
-    if (!pluginsPage || !imports) return ids;
+    if (!pluginsPage || !updateImports) return ids;
     for (const plugin of pluginInventory.installed) {
       if (!listedPlugin(plugin)) continue;
       const id = plugin.manifest.id;
@@ -1795,7 +1818,7 @@ export function Settings({
     return ids;
   }, [
     pluginsPage,
-    imports,
+    updateImports,
     pluginInventory.installed,
     installedUpdates.updates,
     managed,
@@ -2432,7 +2455,7 @@ export function Settings({
     const offer = installedUpdates.updates.get(id);
     const updateAvailable = installedView
       ? installedUpdateIds.has(id)
-      : !!plugins.imports &&
+      : !!updateImports &&
         !managedBy(managed, id) &&
         pluginUpdateAvailable(updateSnapshot, plugin);
     return (

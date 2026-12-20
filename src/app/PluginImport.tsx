@@ -36,13 +36,8 @@ import {
 import { gitScope } from "../plugins/git-scope";
 import type { PluginManager } from "../plugins/manager";
 import { samePluginRelease } from "../plugins/same-release";
-import type {
-  Catalog,
-  GitImports,
-  ImportPreview,
-  PluginImports,
-  PluginInfo,
-} from "../plugins/types";
+import { gitOnlyImports } from "../plugins/git-only-imports";
+import type { Catalog, ImportPreview, PluginInfo } from "../plugins/types";
 import {
   COMMUNITY_MARKETPLACE_ID,
   FOLDER_SOURCE,
@@ -63,30 +58,6 @@ import type { GitPluginSource } from "../features/navigation/targets";
 
 // The native importer has one slot, shared by successive dialogs.
 const importOperations = new WeakMap<object, Promise<void>>();
-// The browser adds public GitHub repositories only; the form offers nothing else.
-const gitOnlyAdapters = new WeakMap<GitImports, PluginImports>();
-function gitOnlyImports(git: GitImports | undefined) {
-  if (!git) return undefined;
-  let adapter = gitOnlyAdapters.get(git);
-  if (!adapter) {
-    const desktopOnly = () =>
-      Promise.reject(new Error("Use the Buzz desktop app for this source."));
-    adapter = {
-      folder: desktopOnly,
-      checkPath: desktopOnly,
-      checkFolder: desktopOnly,
-      previewFolder: desktopOnly,
-      files: desktopOnly,
-      url: desktopOnly,
-      checkGit: desktopOnly,
-      git: git.git,
-      install: git.install,
-      discard: git.discard,
-    };
-    gitOnlyAdapters.set(git, adapter);
-  }
-  return adapter;
-}
 import type {
   PluginInstallOutcome,
   GitPluginInstallRequest,
@@ -94,6 +65,21 @@ import type {
 } from "../plugins/installer";
 
 const shortCommit = (commit: string) => commit.slice(0, 12);
+const branchLabel = (reference: string) => {
+  const name = reference.replace(/^refs\/heads\//, "");
+  return name ? `The ${name} branch` : "The repository default branch";
+};
+/** Where a browser install stands against its branch. */
+const commitMove = (
+  installed: string,
+  reference: string,
+  latest: string | null | undefined,
+) =>
+  `Installed at commit ${shortCommit(installed)}.${
+    latest && latest.toLowerCase() !== installed.toLowerCase()
+      ? ` ${branchLabel(reference)} is now at ${shortCommit(latest)}.`
+      : ""
+  }`;
 const sourceLabel = (repository: string, path: string) =>
   path === "." ? repository : `${repository} · ${path}`;
 const trimSlash = (value: string) => value.replace(/\/+$/, "");
@@ -267,9 +253,16 @@ export function PluginImport({
   // A URL install is pinned to one artifact; it updates through its recommendation.
   const savedSource =
     recordedSource && "url" in recordedSource ? undefined : recordedSource;
+  // The browser follows the branch and saves the commit it installed; a
+  // desktop source names a commit only when pinned to it.
+  const recordedGit = currentPlugin?.updateSource;
+  const installedCommit =
+    gitOnly && recordedGit && "repository" in recordedGit
+      ? recordedGit.commit
+      : undefined;
   const checks = useMemo(
-    () => updateChecks ?? sharedPluginUpdateChecks(plugins.imports),
-    [updateChecks, plugins.imports],
+    () => updateChecks ?? sharedPluginUpdateChecks(imports),
+    [updateChecks, imports],
   );
   const checkSnapshot = useSyncExternalStore(checks.subscribe, checks.snapshot);
   const sourceCheck = pluginUpdateCheck(checkSnapshot, currentPlugin);
@@ -426,6 +419,9 @@ export function PluginImport({
     requestedReference !== undefined &&
     requestedReference !== trackedReference;
   const [showUnchanged, setShowUnchanged] = useState(false);
+  const [updateExistingToken, setUpdateExistingToken] = useState<string>();
+  // The reference the last Git preview was read from.
+  const [loadedReference, setLoadedReference] = useState<string>();
   const unchangedTrigger = useRef<HTMLButtonElement>(null);
   const unchangedBack = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -644,10 +640,53 @@ export function PluginImport({
   };
   const updateError = pinError ?? candidateDriftError();
   queuedUpdateError.current = updateError ?? undefined;
-  const duplicate = updating && !updateId && (!requested || !!conflict);
+  // Adding a browser plugin's own repository, branch and folder again offers
+  // its update when the branch has moved.
+  const sameSource =
+    gitOnly &&
+    !updateId &&
+    !requested &&
+    existing?.source === "external" &&
+    preview &&
+    candidate &&
+    installedSource &&
+    "repository" in installedSource &&
+    trimSlash(installedSource.repository) === trimSlash(preview.source) &&
+    installedSource.reference === loadedReference &&
+    installedSource.path === candidate.path &&
+    installedSource.commit
+      ? { ...installedSource, commit: installedSource.commit }
+      : undefined;
+  const sameSourceCommit = sameSource?.commit;
+  // A moved branch with the same plugin has nothing to update.
+  const sameSourceMoved =
+    !!sameSourceCommit &&
+    !!preview?.commit &&
+    preview.commit.toLowerCase() !== sameSourceCommit.toLowerCase() &&
+    !!candidate &&
+    !!existing &&
+    (!samePluginRelease(candidate, existing) ||
+      pluginAccessIncreases(candidate.manifest, existing.manifest));
+  const updatesExisting =
+    sameSourceMoved && !!preview && updateExistingToken === preview.token;
+  useLayoutEffect(() => {
+    if (updatesExisting) installButton.current?.focus();
+  }, [updatesExisting]);
+  // What a browser update review says about the commit it moves from.
+  const reviewedMove = !preview?.commit
+    ? undefined
+    : updateId
+      ? installedCommit && savedSource && "repository" in savedSource
+        ? commitMove(installedCommit, savedSource.reference, preview.commit)
+        : undefined
+      : updatesExisting && sameSource
+        ? commitMove(sameSource.commit, sameSource.reference, preview.commit)
+        : undefined;
+  const duplicate =
+    updating && !updateId && !updatesExisting && (!requested || !!conflict);
   const updateTarget = updateId
     ? currentPlugin
-    : requested && !conflict
+    : (requested && !conflict) || updatesExisting
       ? existing
       : undefined;
   const releaseTarget = updateId ? currentPlugin : existing;
@@ -894,6 +933,7 @@ export function PluginImport({
           : scope.length
             ? await imports.git(repository, reference, undefined, ...scope)
             : await imports.git(repository, reference);
+        setLoadedReference(reference);
         return requestedFolder(result, path);
       },
       linked,
@@ -1015,7 +1055,7 @@ export function PluginImport({
       return;
     const targets = installTargets;
     lastQueuedUpdateFailure.current = undefined;
-    if (requested && existing) {
+    if ((requested || updatesExisting) && existing) {
       const snapshot = plugins.snapshot();
       const live =
         snapshot.configuration.status === "ready"
@@ -1326,6 +1366,17 @@ export function PluginImport({
               plugin.
             </p>
           )}
+          {installedCommit && savedSource && "repository" in savedSource && (
+            <p className="m-0 text-caption text-muted">
+              {commitMove(
+                installedCommit,
+                savedSource.reference,
+                updateAvailable
+                  ? (preview?.commit ?? sourceCheck?.commit)
+                  : null,
+              )}
+            </p>
+          )}
           <LoadingRegion
             pending={checking || (loading && !open)}
             label="Checking for updates…"
@@ -1350,6 +1401,11 @@ export function PluginImport({
               createPortal(<span role="status">Up to date</span>, statusTarget)
             ) : (
               <p role="status">Up to date</p>
+            )
+          ) : gitOnly && statusTarget && updateAvailable && !open ? (
+            createPortal(
+              <span role="status">Update available</span>,
+              statusTarget,
             )
           ) : null}
           {actionTarget
@@ -1494,7 +1550,7 @@ export function PluginImport({
             </Button>
           ) : preview ? (
             <>
-              {!(reviewing && updating) && (
+              {(!(reviewing && updating) || (duplicate && !!sameSource)) && (
                 <Button
                   ref={previewBack}
                   type="button"
@@ -1513,21 +1569,36 @@ export function PluginImport({
                   Back
                 </Button>
               )}
-              {reviewing && duplicate && existing && onOpenInstalled && (
+              {reviewing && duplicate && sameSourceMoved && (
                 <Button
                   variant="prominent"
                   disabled={blocked}
-                  onClick={async () => {
-                    const id = existing.manifest.id;
-                    if (await close()) onOpenInstalled(id);
-                  }}
+                  onClick={() => setUpdateExistingToken(preview.token)}
                 >
-                  Open in Buzz
+                  Update
                 </Button>
               )}
               {reviewing &&
+                duplicate &&
+                !sameSourceMoved &&
+                existing &&
+                onOpenInstalled && (
+                  <Button
+                    variant="prominent"
+                    disabled={blocked}
+                    onClick={async () => {
+                      const id = existing.manifest.id;
+                      if (await close()) onOpenInstalled(id);
+                    }}
+                  >
+                    {sameSource ? "Open details" : "Open in Buzz"}
+                  </Button>
+                )}
+              {reviewing &&
                 (batchAllExisting ||
-                  (duplicate ? !onOpenInstalled : upToDate)) && (
+                  (duplicate
+                    ? !onOpenInstalled && !sameSourceMoved
+                    : upToDate)) && (
                   <Button disabled={blocked} onClick={() => void close()}>
                     Done
                   </Button>
@@ -1570,7 +1641,7 @@ export function PluginImport({
                 !upToDate &&
                 !conflict &&
                 !updateError &&
-                (!existing || !!updateId || requested) && (
+                (!existing || !!updateId || requested || updatesExisting) && (
                   <Button
                     ref={installButton}
                     variant="prominent"
@@ -1996,6 +2067,11 @@ export function PluginImport({
                 {reviewing && updateError && error?.message !== updateError && (
                   <p className="m-0">{updateError}</p>
                 )}
+                {reviewing && !duplicate && reviewedMove && (
+                  <p className="m-0 break-all text-caption text-muted">
+                    {reviewedMove}
+                  </p>
+                )}
                 {reviewing &&
                   !productDialog &&
                   (requested || pinned) &&
@@ -2008,11 +2084,36 @@ export function PluginImport({
                     </p>
                   )}
                 {reviewing && conflict && <p className="m-0">{conflict}</p>}
-                {reviewing && updating && !updateId && !requested && (
-                  <p>
-                    This plugin is already installed. Open its details to manage
-                    it.
-                  </p>
+                {reviewing && duplicate && sameSource && existing ? (
+                  <>
+                    <code className={styles.sourcePath}>
+                      {`${sameSource.repository} · ${sameSource.reference || "Repository default"} · ${sameSource.path}`}
+                    </code>
+                    <p className="m-0">
+                      {existing.manifest.name} is already installed from this
+                      repository, at commit {shortCommit(sameSource.commit)}
+                      {sameSourceMoved ? "." : ", the latest on this branch."}
+                    </p>
+                    {sameSourceMoved && preview.commit && (
+                      <p className="m-0">
+                        {branchLabel(sameSource.reference)} is now at{" "}
+                        {shortCommit(preview.commit)}. Update to review the
+                        changes and install them. The plugin stays on or off as
+                        it is and keeps its settings.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  reviewing &&
+                  updating &&
+                  !updateId &&
+                  !requested &&
+                  !updatesExisting && (
+                    <p>
+                      This plugin is already installed. Open its details to
+                      manage it.
+                    </p>
+                  )
                 )}
                 {batchAllExisting && (
                   <p className="m-0">
@@ -2042,7 +2143,7 @@ export function PluginImport({
                   singleReviewTarget &&
                   (existing?.source !== "bundled" || loading) &&
                   !conflict &&
-                  (!existing || !!updateId || requested) && (
+                  (!existing || !!updateId || requested || updatesExisting) && (
                     <>
                       <PluginInstallTrust
                         manifest={singleReviewTarget.manifest}
@@ -2065,6 +2166,7 @@ export function PluginImport({
                         deviceEnv={deviceEnv}
                         onRetryDeviceEnv={onRetryDeviceEnv}
                         userOrigin={address.origin}
+                        browser={gitOnly}
                       />
                     </>
                   )}
@@ -2075,7 +2177,7 @@ export function PluginImport({
                   </p>
                 )}
                 {reviewing &&
-                  (updateId || (requested && !conflict)) &&
+                  (updateId || (requested && !conflict) || updatesExisting) &&
                   candidate &&
                   existing?.source === "external" &&
                   rollbackWarning && (
