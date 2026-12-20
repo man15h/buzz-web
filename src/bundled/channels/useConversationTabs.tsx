@@ -13,7 +13,11 @@ import type { RelayData } from "../../features/relay/service";
 import type { RelaySession } from "../../features/relay/session";
 import type { ChannelSummary, Profile } from "../../features/relay/contracts";
 import { ByteLru } from "../../features/relay/budget";
-import type { ConversationExtensions } from "../../features/conversation/contracts";
+import type {
+  ConversationExtensions,
+  ThreadTabAction,
+} from "../../features/conversation/contracts";
+import type { Contribution } from "../../plugins/contributions";
 import { MAX_MARKDOWN_LENGTH } from "../../features/relay/message-content";
 import {
   parseGfm,
@@ -159,6 +163,10 @@ export const historyPanel = (entry: PanelOpening) =>
   (entry.panel.addressable === true ||
     profileContentPanel(entry) ||
     entry.panel.key === "buzz.github/object");
+
+const noThreadTabActions: readonly Contribution<ThreadTabAction>[] = [];
+const readNoThreadTabActions = () => noThreadTabActions;
+const subscribeNone = () => () => {};
 
 /** Shared secondary workspace. Pages retain their main reader and route semantics. */
 /** `next` as it reopens `found`, the open tab of its target. A tab retained
@@ -308,6 +316,11 @@ export function useConversationTabs({
     panels.subscribe,
     panels.snapshot,
     panels.snapshot,
+  );
+  const threadTabActions = useSyncExternalStore(
+    extensions?.threadTabActions?.subscribe ?? subscribeNone,
+    extensions?.threadTabActions?.snapshot ?? readNoThreadTabActions,
+    extensions?.threadTabActions?.snapshot ?? readNoThreadTabActions,
   );
   // Rows read this while rendering; it changes only with the available panels.
   // biome-ignore lint/correctness/useExhaustiveDependencies: panels.resolve reads the availability `available` subscribes to.
@@ -1062,7 +1075,30 @@ export function useConversationTabs({
       tab.kind === "thread" && target && moveThreadInline?.can(tab)
         ? () => closeConversationTab(tab.id, true)
         : undefined;
+    const label =
+      tab.kind === "thread"
+        ? threadLabel(tab, target?.name)
+        : (target?.name ?? "Unavailable conversation");
+    const thread = tab.kind === "thread" && {
+      channelId: tab.channelId,
+      rootId: rootOfTab(tab),
+      label,
+    };
     const actions = [
+      // Plugin items lead; each label is read as the menu renders, so it
+      // follows the plugin's own state, such as Pin becoming Unpin.
+      ...(thread
+        ? threadTabActions.map((action) => ({
+            get label() {
+              try {
+                return action.label(thread);
+              } catch {
+                return action.id;
+              }
+            },
+            run: () => action.run(thread),
+          }))
+        : []),
       ...(moveInline ? [{ label: "Move inline", run: moveInline }] : []),
       ...(openChannel
         ? [
@@ -1076,10 +1112,7 @@ export function useConversationTabs({
     ];
     return {
       id: tab.id,
-      label:
-        tab.kind === "thread"
-          ? threadLabel(tab, target?.name)
-          : (target?.name ?? "Unavailable conversation"),
+      label,
       icon:
         tab.kind === "thread" ? (
           <ThreadIcon size="1rem" />

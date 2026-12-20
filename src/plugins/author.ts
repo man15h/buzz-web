@@ -220,6 +220,8 @@ export type {
   GutterMark,
   MessageRenderer,
   MessageAction,
+  ThreadTabAction,
+  ThreadTabTarget,
   IdentityMark,
   ConversationKind,
   ThreadBroadcastPolicy,

@@ -105,6 +105,7 @@ function AppShellContent({
   onCommunitySelect,
   onOpenTarget,
   launchers,
+  titleBarRows,
   backdrop,
   companion,
   creationAction,
@@ -154,6 +155,8 @@ function AppShellContent({
   /** Community menu destinations, opened through the host's navigation. */
   onOpenTarget?: (target: OpenTarget) => void;
   launchers?: ReactNode;
+  /** Full-width plugin rows below the title bar; hidden while they render nothing. */
+  titleBarRows?: ReactNode;
   /** Plugin-painted layers behind the shell; absent by default. */
   backdrop?: ReactNode;
   companion?: ReactNode;
@@ -494,6 +497,7 @@ function AppShellContent({
         Skip to content
       </a>
       {chrome}
+      <div className="shell-title-bar-rows">{titleBarRows}</div>
 
       <div className="shell-workspace">
         <div

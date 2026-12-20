@@ -55,6 +55,7 @@ import type {
   ThreadBroadcastPolicy,
   ComposerDefault,
   MessageAction,
+  ThreadTabAction,
   ContributionReader,
   PageTabsProps,
   ConversationWorkspaceProps,
@@ -155,6 +156,8 @@ export type Conversation = {
   /** `registerTool` accepts `placement: "send"`. Absent on older hosts, which
    * ignore the placement and show the tool in the tool row. */
   readonly sendTools?: true;
+  threadTabActions: ContributionReader<ThreadTabAction>;
+  registerThreadTabAction(action: ThreadTabAction): void;
   identityMarks: ContributionReader<IdentityMark>;
   registerIdentityMark(mark: IdentityMark): void;
   /** Lets a plugin keep messages a composer is about to publish; see `SendGate`. */
@@ -336,6 +339,8 @@ export class ConversationService extends Service implements Conversation {
   private readonly threadBroadcastPolicyEntries;
   readonly composerDefaults;
   private readonly composerDefaultEntries;
+  readonly threadTabActions;
+  private readonly threadTabActionEntries;
   private readonly tabEntries;
   private readonly workspaceEntries;
   readonly chatMenus;
@@ -432,6 +437,12 @@ export class ConversationService extends Service implements Conversation {
     const actions = createContributions<MessageAction>(ctx);
     this.actionEntries = actions;
     this.actions = { snapshot: actions.snapshot, subscribe: actions.subscribe };
+    const threadTabActions = createContributions<ThreadTabAction>(ctx);
+    this.threadTabActionEntries = threadTabActions;
+    this.threadTabActions = {
+      snapshot: threadTabActions.snapshot,
+      subscribe: threadTabActions.subscribe,
+    };
     const identityMarks = createContributions<IdentityMark>(ctx);
     this.identityMarkEntries = identityMarks;
     this.identityMarks = {
@@ -626,6 +637,16 @@ export class ConversationService extends Service implements Conversation {
           }
         : value,
     );
+  }
+  registerThreadTabAction(value: ThreadTabAction) {
+    if (
+      !value ||
+      !/^[a-z0-9][a-z0-9._-]*$/.test(value.id) ||
+      typeof value.label !== "function" ||
+      typeof value.run !== "function"
+    )
+      throw new Error("A thread tab action needs an id, label and run");
+    this.threadTabActionEntries.register(this.ctx, value);
   }
   registerIdentityMark(value: IdentityMark) {
     validate(value);
