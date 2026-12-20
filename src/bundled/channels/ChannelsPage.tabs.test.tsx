@@ -19,6 +19,10 @@ import type {
   PanelOpenRequest,
   RegisteredPanel,
 } from "../../features/panels/service";
+import type {
+  ConversationExtensions,
+  ThreadTabTarget,
+} from "../../features/conversation/contracts";
 import type { PageNavigation } from "../../features/navigation/service";
 import type { OpenTarget } from "../../features/navigation/targets";
 import { soloDraftTarget } from "../../features/channel-navigation/routes";
@@ -134,6 +138,7 @@ async function page(
   linkedPanel?: Partial<RegisteredPanel>,
   menuPanel = false,
   focus?: FocusPublisher,
+  extensions?: ConversationExtensions,
 ) {
   const viewer = keypair(),
     authority = keypair();
@@ -304,6 +309,7 @@ async function page(
         }
         navigation={navigation}
         focus={focus}
+        extensions={extensions}
       />
     </ToastProvider>
   );
@@ -2302,4 +2308,73 @@ it("announces only what is on screen: one new side tab, the conversation over a 
     for (const listener of listeners) listener();
   });
   expect(focus.service.snapshot()).toEqual(main);
+});
+
+it("leads a thread tab's menu with plugin items, read each time it opens", async () => {
+  const pinned = new Set<string>();
+  const run = vi.fn((thread: ThreadTabTarget) => {
+    pinned.add(thread.rootId);
+  });
+  const actions = [
+    {
+      id: "pin",
+      key: "fixture:pin",
+      pluginId: "fixture",
+      revision: "1",
+      label: (thread: ThreadTabTarget) =>
+        pinned.has(thread.rootId) ? "Unpin thread" : "Pin thread",
+      run,
+    },
+  ];
+  const none = { snapshot: () => [], subscribe: () => () => {} };
+  const h = await page(
+    "stream",
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    false,
+    undefined,
+    {
+      tools: none,
+      inline: none,
+      threadTabActions: { snapshot: () => actions, subscribe: () => () => {} },
+    },
+  );
+  const tabs = renderHook(() => useChannelTabState(h.session, "alpha"));
+  const root = "d".repeat(64);
+  act(() => {
+    tabs.result.current.openThreadTab("alpha", root, root, undefined, "side");
+    tabs.result.current.setTabs((items) => [
+      ...items,
+      { id: "conversation:beta", kind: "conversation", channelId: "beta" },
+    ]);
+  });
+  const menu = async (name: string) => {
+    await h.user.pointer({
+      target: await screen.findByRole("tab", { name }),
+      keys: "[MouseRight]",
+    });
+    return within(await screen.findByRole("menu"));
+  };
+  const [first] = (await menu("Thread · Alpha")).getAllByRole("menuitem");
+  expect(first).toHaveTextContent("Pin thread");
+  await h.user.click(first as HTMLElement);
+  await vi.waitFor(() =>
+    expect(run).toHaveBeenCalledWith({
+      channelId: "alpha",
+      rootId: root,
+      label: "Thread · Alpha",
+    }),
+  );
+  expect(
+    (await menu("Thread · Alpha")).getAllByRole("menuitem")[0],
+  ).toHaveTextContent("Unpin thread");
+  await h.user.keyboard("{Escape}");
+  // Conversation tabs keep only the host's own items.
+  expect(
+    (await menu("Beta")).queryByRole("menuitem", { name: /Pin thread/ }),
+  ).toBeNull();
 });
