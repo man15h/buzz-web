@@ -614,7 +614,8 @@ export const ROLE_GROUPS: RoleGroup[] = [
       {
         token: "text-dock-count",
         variable: "--text-dock-count",
-        pointsAt: "dark-mode accent link ink in light mode, dark mono 2 in dark mode",
+        pointsAt:
+          "dark-mode accent link ink in light mode, dark mono 2 in dark mode",
         use: "Readable numerals on surface-dock-count.",
         status: "core",
       },

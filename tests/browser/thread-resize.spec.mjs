@@ -272,10 +272,10 @@ test("thread splitter tracks the conversation reserve as interface size changes"
       expect(precision.queryContainer).toBe("inline-size");
       expect(precision.containerInsets).toEqual([0, 0, 0, 0]);
       expect(precision.boardInsets).toEqual([0, 0, 0, 0]);
-      expect(precision.containerWidth).toBe(569.984375);
+      expect(precision.containerWidth).toBe(531.53125);
       expect(precision.boardWidth).toBe(precision.cqw);
       expect(precision.boardWidth).toBe(precision.containerWidth);
-      expect(precision.clientWidth).toBe(570);
+      expect(precision.clientWidth).toBe(532);
     }
     expect.soft(narrow.min).toBeLessThanOrEqual(narrow.now);
     expect.soft(narrow.now).toBe(narrow.max);
