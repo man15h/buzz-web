@@ -19,6 +19,7 @@ import {
   contributionKey,
 } from "../../features/conversation/ContributionBoundary";
 import { NavigationItem } from "../../shared/design-system/ui/NavigationItem";
+import { Tabs } from "../../shared/design-system/ui/Tabs";
 import { PageIcon } from "./PageIcon";
 import { Avatar } from "../../shared/design-system/ui/Avatar";
 import { BestieUnreadBadge, usePagePresentation } from "./BestieNavigation";
@@ -32,12 +33,18 @@ import { EmptyBestieAvatar } from "../../bundled/bestie/EmptyBestieAvatar";
 export function PageNavigation({
   pages,
   selected,
+  currentPage = selected,
   onSelect,
+  placement = "sidebar",
   previews = false,
 }: {
   pages: readonly RegisteredPage[];
   selected: string;
+  /** The open destination when `selected` is the app that lists it. */
+  currentPage?: string;
   onSelect(key: string, options?: Pick<NavigationOpenOptions, "focus">): void;
+  /** The left bar is a vertical icon tablist; the sidebar lists rows. */
+  placement?: "sidebar" | "dock";
   /** Show inactive page previews in this navigation surface on hover-capable devices. */
   previews?: boolean;
 }) {
@@ -45,6 +52,58 @@ export function PageNavigation({
   const hover = useHoverPointer();
   const previewed = (page: RegisteredPage) =>
     previews && hover && page.key !== selected;
+  if (placement === "dock") {
+    // Each tab shows its name beside the bar on hover or focus (Tabs' dock hint).
+    return (
+      <Tabs
+        label="Apps"
+        variant="dock"
+        orientation="vertical"
+        value={pages.some((page) => page.key === selected) ? selected : null}
+        onValueChange={(key) => onSelect(key, { focus: "preserve" })}
+        // The selected app returns from a page opened in its navigation.
+        onReselect={(key) => {
+          if (key !== currentPage) onSelect(key, { focus: "preserve" });
+        }}
+        items={pages.map((page) => {
+          const Badge = page.badge;
+          const { icon, image, avatar, label, placeholder } =
+            presentation(page);
+          return {
+            value: page.key,
+            label,
+            icon: placeholder ? (
+              <EmptyBestieAvatar key={page.key} compact />
+            ) : avatar ? (
+              <Avatar
+                src={avatar.src}
+                alt=""
+                fallback={label}
+                shape={avatar.shape}
+                size="small"
+              />
+            ) : (
+              <PageIcon icon={icon} image={image} size={20} strokeWidth={2.5} />
+            ),
+            panelId: `shell-page-${page.key}`,
+            trailing: (
+              <>
+                {Badge && (
+                  <ContributionBoundary
+                    key={contributionKey(page)}
+                    fallback={null}
+                  >
+                    <Badge />
+                  </ContributionBoundary>
+                )}
+                <BestieUnreadBadge pageKey={page.key} />
+              </>
+            ),
+          };
+        })}
+      />
+    );
+  }
   return pages.map((page) => {
     const { label, icon, image, avatar, placeholder } = presentation(page);
     const Badge = page.badge;

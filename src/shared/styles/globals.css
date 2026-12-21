@@ -217,6 +217,29 @@
   .shell-backdrop {
     z-index: -1;
   }
+  /* Below the titlebar, the left bar sits on the window's tint beside the
+     workspace sheet. */
+  .shell-frame {
+    @apply relative flex min-h-0 min-w-0 flex-1;
+  }
+  .shell-side-dock {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    padding: var(--space-panel-gap) var(--space-1h);
+    min-height: 0;
+  }
+  .shell-dock-pages {
+    /* Keep corner counts and focus rings inside the scrollport without
+       changing the dock width or the tile positions. */
+    padding: var(--space-3);
+    margin: calc(-1 * var(--space-3));
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
   .shell-menu-search {
     width: 100%;
     max-width: 32rem;
@@ -631,11 +654,12 @@
   .danger {
     @apply text-danger;
   }
-  /* Header controls keep the solid shell color beneath them and their focus
-     rings, so their ink and fills keep the pairing they were designed for.
-     The sidebar's cards and the conversation's card are already opaque, so
-     the backdrop shows in the gaps between them. */
-  .shell-background > .shell-backdrop ~ .shell-header > * {
+  /* Header controls and the left bar keep the solid shell color beneath them
+     and their focus rings, so their ink and fills keep the pairing they were
+     designed for. The sidebar's cards and the conversation's card are
+     already opaque, so the backdrop shows in the gaps between them. */
+  .shell-background > .shell-backdrop ~ .shell-header > *,
+  .shell-background > .shell-backdrop ~ .shell-frame > .shell-side-dock {
     border-radius: var(--radius-pill);
     background: var(--bg-app);
     box-shadow: 0 0 0 var(--space-2) var(--bg-app);
