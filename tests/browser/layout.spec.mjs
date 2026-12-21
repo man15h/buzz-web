@@ -955,12 +955,15 @@ companionTest(
           ) {
             return true;
           }
-          await page.mouse.wheel(
-            0,
-            Math.min(
-              1200,
-              Math.max(viewport.height / 2, toggle.y - viewport.y),
-            ),
+          // WebKit animates wheel scrolling, so read the toggle only after the
+          // gesture ends; a past toggle scrolls back up.
+          const offset = toggle.y - viewport.y;
+          await wheel(
+            page,
+            offset < 0
+              ? offset
+              : Math.min(1200, Math.max(viewport.height / 2, offset)),
+            settingsPage,
           );
           return false;
         },
