@@ -351,8 +351,10 @@ test.describe("with thread tabs in the side pane", () => {
       await expect(
         sheet(page).locator(`[data-message-id="${shown.id}"]`),
       ).toBeInViewport();
+      // The side pane's panel; the Messages tab's page is a tabpanel too.
+      const panel = page.getByRole("tabpanel", { name, exact: true });
       await expect(
-        page.getByRole("tabpanel").getByRole("textbox", {
+        panel.getByRole("textbox", {
           name: "Reply to thread",
           exact: true,
         }),
