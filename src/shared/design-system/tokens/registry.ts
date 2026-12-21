@@ -607,15 +607,15 @@ export const ROLE_GROUPS: RoleGroup[] = [
       {
         token: "bg-surface-dock-count",
         variable: "--surface-dock-count",
-        pointsAt: "dark mono 2 in both modes",
-        use: "Dark corner count capsules on dock tiles; pair with text-dock-count.",
+        pointsAt: "dark mono 2 in light mode, dark mono 12 in dark mode",
+        use: "Corner count capsules on dock tiles, set off from the bar in each mode; pair with text-dock-count.",
         status: "core",
       },
       {
         token: "text-dock-count",
         variable: "--text-dock-count",
-        pointsAt: "dark-mode accent link ink in both modes",
-        use: "Readable accent numerals on surface-dock-count.",
+        pointsAt: "dark-mode accent link ink in light mode, dark mono 2 in dark mode",
+        use: "Readable numerals on surface-dock-count.",
         status: "core",
       },
       {
