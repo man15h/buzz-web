@@ -503,7 +503,7 @@ it.each([
   },
 );
 
-it("lists global pages in the Messages sidebar and keeps the conversation mounted across selection", async () => {
+it("shows dock pages as tabs in the side dock, chat pages in the sidebar, and keeps the conversation mounted across selection", async () => {
   const current = createServices();
   services = current;
   const onSelect = vi.fn();
@@ -518,6 +518,12 @@ it("lists global pages in the Messages sidebar and keeps the conversation mounte
   }
   const pages = [
     { id: "channels", pluginId: "buzz.channels", title: "Channels" },
+    { id: "inbox", pluginId: "buzz.inbox", title: "Activity" },
+    {
+      id: "drafts-sent",
+      pluginId: "buzz.drafts-and-sent",
+      title: "Drafts & sent",
+    },
     { id: "reminders", pluginId: "buzz.reminders", title: "Reminders" },
     { id: "bestie", pluginId: "buzz.bestie", title: "Bestie" },
   ].map((page) => ({
@@ -548,25 +554,43 @@ it("lists global pages in the Messages sidebar and keeps the conversation mounte
   const user = userEvent.setup();
   const draft = screen.getByRole("textbox", { name: "Message draft" });
   await user.type(draft, "Keep this draft");
-  // There is no separate dock: every app is a row under the Messages sidebar.
-  expect(
-    screen.queryByRole("navigation", { name: "Apps dock" }),
-  ).not.toBeInTheDocument();
-  expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  const dock = screen.getByRole("navigation", { name: "Apps dock" });
+  const tabs = within(dock).getAllByRole("tab");
+  expect(tabs.map((tab) => tab.textContent)).toEqual([
+    "Messages",
+    "Reminders",
+    "Bestie",
+  ]);
+  expect(within(dock).getByRole("tablist", { name: "Apps" })).toHaveAttribute(
+    "aria-orientation",
+    "vertical",
+  );
+  expect(screen.getByRole("tabpanel", { name: "Messages" })).toContainElement(
+    draft,
+  );
+  // Activity and Drafts & sent stay rows in the sidebar; dock apps have none.
   const nav = screen.getByRole("navigation", { name: "Pages" });
   expect(
     screen.getByRole("complementary", { name: "Sidebar" }),
   ).toContainElement(nav);
   const rows = within(nav).getAllByRole("button");
-  // Messages is the sidebar itself, so it has no row.
-  expect(rows.map((row) => row.textContent)).toEqual(["Reminders", "Bestie"]);
-  expect(screen.getByRole("main")).toContainElement(draft);
+  expect(rows.map((row) => row.textContent)).toEqual([
+    "Activity",
+    "Drafts & sent",
+  ]);
   expect(screen.getByRole("button", { name: "Search Buzz" })).toHaveTextContent(
     "Search",
   );
+  tabs[0]?.focus();
+  await user.keyboard("{ArrowDown}");
+  expect(tabs[1]).toHaveFocus();
   expect(onSelect).not.toHaveBeenCalled();
-  await user.click(within(nav).getByRole("button", { name: "Reminders" }));
-  expect(onSelect).toHaveBeenLastCalledWith("buzz.reminders/reminders");
+  await user.keyboard("{Enter}");
+  expect(onSelect).toHaveBeenLastCalledWith("buzz.reminders/reminders", {
+    focus: "preserve",
+  });
+  await user.click(within(nav).getByRole("button", { name: "Activity" }));
+  expect(onSelect).toHaveBeenLastCalledWith("buzz.inbox/inbox");
   view.rerender(tree());
   expect(screen.getByRole("textbox", { name: "Message draft" })).toBe(draft);
   expect(draft).toHaveValue("Keep this draft");
@@ -582,10 +606,11 @@ it.each([
   // A third-party page with `primary: true` and no `placement` or `sidebar`.
   ["a third-party plugin page", "example.pr-status/pr-status", "PR status"],
 ])(
-  "keeps the Messages sidebar with the open page as its only current row on %s",
+  "keeps Messages selected in the dock with its sidebar on %s",
   async (_destination, selected, row) => {
     const current = createServices();
     services = current;
+    const onSelect = vi.fn();
     const pages = [
       { id: "channels", pluginId: "buzz.channels", title: "Channels" },
       { id: "bestie", pluginId: "buzz.bestie", title: "Bestie" },
@@ -608,7 +633,7 @@ it.each([
           pages={pages}
           selected={selected}
           navigationAttempt=""
-          onSelect={() => {}}
+          onSelect={onSelect}
           tone="default"
           sidebar={(links) => <aside aria-label="Sidebar">{links}</aside>}
           communities={current.communities}
@@ -619,26 +644,43 @@ it.each([
         </AppShell>
       </ToastProvider>,
     );
-    expect(screen.getByRole("main")).toHaveTextContent("Page content");
+    const dock = screen.getByRole("navigation", { name: "Apps dock" });
+    const messages = within(dock).getByRole("tab", { name: "Messages" });
+    expect(messages).toHaveAttribute("aria-selected", "true");
+    expect(within(dock).getByRole("tab", { name: "Bestie" })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    expect(
+      screen.getByRole("tabpanel", { name: "Messages" }),
+    ).toHaveTextContent("Page content");
     const sidebar = screen.getByRole("complementary", { name: "Sidebar" });
     expect(sidebar).toBeVisible();
     // The open page is the only current row in the sidebar.
     expect(within(sidebar).queryByRole("button", { current: "page" })).toBe(
       row ? within(sidebar).getByRole("button", { name: row }) : null,
     );
-    // Messages is the sidebar itself, with no row, and there is no dock.
+    // Messages is on the dock, with no row in its own sidebar.
     expect(
       within(sidebar).queryByRole("button", { name: "Messages" }),
     ).toBeNull();
-    expect(
-      screen.queryByRole("navigation", { name: "Apps dock" }),
-    ).not.toBeInTheDocument();
+
+    // Messages returns from a page opened in its sidebar.
+    await userEvent.click(messages);
+    if (selected === "buzz.channels/channels")
+      expect(onSelect).not.toHaveBeenCalled();
+    else
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith(
+        "buzz.channels/channels",
+        { focus: "preserve" },
+      );
   },
 );
 
-it("keeps one sidebar, listing every page, when a listed page supplies its own sidebar", async () => {
+it("keeps Messages selected when a page listed in its sidebar supplies its own sidebar", async () => {
   const current = createServices();
   services = current;
+  const onSelect = vi.fn();
   const page = (pluginId: string, id: string, title: string) => ({
     id,
     pluginId,
@@ -665,7 +707,7 @@ it("keeps one sidebar, listing every page, when a listed page supplies its own s
         ]}
         selected={playground.key}
         navigationAttempt=""
-        onSelect={() => {}}
+        onSelect={onSelect}
         tone="default"
         // As in App, the open page's own sidebar replaces the Messages sidebar.
         sidebar={(links) => (
@@ -688,7 +730,16 @@ it("keeps one sidebar, listing every page, when a listed page supplies its own s
       </AppShell>
     </ToastProvider>,
   );
-  expect(screen.getByRole("main")).toHaveTextContent("Page content");
+  const dock = screen.getByRole("navigation", { name: "Apps dock" });
+  const messages = within(dock).getByRole("tab", { name: "Messages" });
+  expect(messages).toHaveAttribute("aria-selected", "true");
+  expect(within(dock).getByRole("tab", { name: "Bestie" })).toHaveAttribute(
+    "aria-selected",
+    "false",
+  );
+  expect(screen.getByRole("tabpanel", { name: "Messages" })).toHaveTextContent(
+    "Page content",
+  );
   // One sidebar: the page's own, still listing the Messages sidebar pages.
   expect(screen.getAllByRole("complementary")).toHaveLength(1);
   const sidebar = screen.getByRole("complementary", {
@@ -699,10 +750,11 @@ it("keeps one sidebar, listing every page, when a listed page supplies its own s
     within(sidebar).getByRole("button", { name: "Sidebar playground" }),
   ).toBeVisible();
   expect(screen.getByRole("button", { name: "Hide sidebar" })).toBeVisible();
-  expect(within(sidebar).getByRole("button", { name: "Bestie" })).toBeVisible();
-  expect(
-    screen.queryByRole("navigation", { name: "Apps dock" }),
-  ).not.toBeInTheDocument();
+
+  await userEvent.click(messages);
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("buzz.channels/channels", {
+    focus: "preserve",
+  });
 });
 
 it("opens the narrow navigation drawer from Drafts & sent", async () => {
@@ -757,7 +809,7 @@ it("opens the narrow navigation drawer from Drafts & sent", async () => {
 });
 
 it.each(["sidebar", "dock", "topbar", "toolbar"] as const)(
-  "lists %s-placed plugin pages in the sidebar, keeping icons, badge failures, selection and removal at the navigation boundary",
+  "keeps %s plugin icons, badge failures, selection and removal at the navigation boundary",
   async (placement) => {
     const current = createServices();
     services = current;
@@ -802,12 +854,10 @@ it.each(["sidebar", "dock", "topbar", "toolbar"] as const)(
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const view = render(tree());
-      // Every requested placement lands in the Messages sidebar.
-      const nav = screen.getByRole("navigation", { name: "Pages" });
-      expect(
-        screen.queryByRole("navigation", { name: "Apps dock" }),
-      ).not.toBeInTheDocument();
-      const role = "button";
+      const nav = screen.getByRole("navigation", {
+        name: placement === "sidebar" ? "Pages" : "Apps dock",
+      });
+      const role = placement === "sidebar" ? "button" : "tab";
       const broken = within(nav).getByRole(role, { name: "Broken" });
       const healthy = within(nav).getByRole(role, { name: /Healthy/ });
       expect(healthy).toHaveTextContent("3 unread");
@@ -820,8 +870,15 @@ it.each(["sidebar", "dock", "topbar", "toolbar"] as const)(
       expect(broken.querySelector("img")).toBeNull();
       expect(broken.querySelector("svg")).toBeInTheDocument();
       await userEvent.click(healthy);
-      expect(onSelect).toHaveBeenLastCalledWith("example/Healthy");
-      expect(screen.getByRole("main")).toHaveFocus();
+      if (placement === "sidebar") {
+        expect(onSelect).toHaveBeenLastCalledWith("example/Healthy");
+        expect(screen.getByRole("main")).toHaveFocus();
+      } else {
+        expect(onSelect).toHaveBeenLastCalledWith("example/Healthy", {
+          focus: "preserve",
+        });
+        expect(healthy).toHaveFocus();
+      }
       expect(screen.getByText("Retained content")).toBeVisible();
       view.rerender(tree([]));
       expect(screen.queryByRole(role, { name: /Healthy/ })).toBeNull();
@@ -831,7 +888,8 @@ it.each(["sidebar", "dock", "topbar", "toolbar"] as const)(
   },
 );
 
-it.each(["sidebar", "topbar"] as const)(
+// Only sidebar rows preview; a dock tab shows its name in a tooltip instead.
+it.each(["sidebar"] as const)(
   "previews inactive %s-placed pages in the sidebar on hover while retaining navigation and focus handoff",
   async (placement) => {
     const current = createServices();
@@ -886,7 +944,7 @@ it.each(["sidebar", "topbar"] as const)(
         },
         placement,
       ),
-      page("Notes", undefined, "topbar"),
+      page("Notes", undefined),
     ];
     const shell = (selected: string) => (
       <ToastProvider>

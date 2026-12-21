@@ -1,4 +1,4 @@
-import { activityRow } from "./navigation.mjs";
+import { activityRow, dockTab } from "./navigation.mjs";
 import { test, expect } from "./fixture.mjs";
 import { open } from "./timeline.mjs";
 
@@ -34,19 +34,19 @@ test("Activity restores its conversation after visiting Messages and another pag
   });
   await expect(tab).toHaveAttribute("aria-selected", "true");
   await expect(reader).toBeVisible();
-  // Messages is the owner of every page listed in its sidebar, so "visiting
-  // Messages" is opening a conversation and Saved is another listed row.
+  // "Visiting Messages" is opening a conversation; Saved is a dock app.
   // Alpha has unread replies, so its row's name ends with the count; the
   // channel id names it either way.
   const alpha = page
     .getByRole("navigation", { name: "Subscribed channels" })
     .locator('button[data-channel-id="alpha"]');
-  const reminders = page
-    .getByRole("navigation", { name: "Pages", exact: true })
-    .getByRole("button", { name: "Saved", exact: true });
+  const messages = dockTab(page, "Messages");
+  const reminders = dockTab(page, "Saved");
   for (const destination of [alpha, reminders]) {
     await destination.click();
     await expect(inbox).toHaveCount(0);
+    // Activity is listed in the Messages sidebar, which other apps replace.
+    if (destination === reminders) await messages.click();
     await inboxTab.click();
     await expect(tab).toHaveAttribute("aria-selected", "true");
     await expect(reader).toBeVisible();
@@ -58,6 +58,7 @@ test("Activity restores its conversation after visiting Messages and another pag
   await expect(tab).toHaveCount(0);
   await reminders.click();
   await expect(inbox).toHaveCount(0);
+  await messages.click();
   await inboxTab.click();
   await expect(
     inbox.getByRole("list", { name: "Activity", exact: true }),

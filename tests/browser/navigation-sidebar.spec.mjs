@@ -2,6 +2,7 @@ import { selectCommunity, openCommunityPicker } from "./navigation.mjs";
 import { checkDurationConsumer } from "./duration-layout.mjs";
 import {
   closeSettings,
+  dockTab,
   openPage,
   openSettings,
   pageChoice,
@@ -469,10 +470,7 @@ test("navigation reveals the current sidebar entry without moving a visible one"
       return element.scrollTop;
     });
   const alpha = sidebar.locator('[data-channel-id="alpha"]');
-  // Pages are rows of the Plugins card at the top of the same list.
-  const projects = page
-    .getByRole("navigation", { name: "Pages", exact: true })
-    .getByRole("button", { name: "Workflows", exact: true });
+  const projects = dockTab(page, "Workflows");
   const group = sidebar
     .locator("details")
     .filter({ has: page.locator("summary", { hasText: /^Team$/ }) });
@@ -481,7 +479,7 @@ test("navigation reveals the current sidebar entry without moving a visible one"
   await expect(alpha).not.toBeInViewport();
   // Search navigation reveals a page entry.
   await openPage(page, "Workflows");
-  await expect(projects).toHaveAttribute("aria-current", "page");
+  await expect(projects).toHaveAttribute("aria-selected", "true");
   await expect(projects).toBeInViewport({ ratio: 1 });
   // History navigation restores the sidebar and reveals its channel row.
   await button(page, "Go back").click();
@@ -587,11 +585,7 @@ for (const destination of ["Workflows", "Settings", "Back/Forward"]) {
         element.scrollTop = element.scrollHeight;
         return element.scrollTop;
       });
-    // Pages are rows of the Plugins card in the same sidebar.
-    const pageEntry = (name) =>
-      page
-        .getByRole("navigation", { name: "Pages", exact: true })
-        .getByRole("button", { name, exact: true });
+    const pageEntry = (name) => dockTab(page, name);
     const leave = async () => {
       if (destination === "Settings") {
         await openSettings(page);
@@ -613,8 +607,8 @@ for (const destination of ["Workflows", "Settings", "Back/Forward"]) {
           ),
         ).toBe(true);
       } else {
-        // The sidebar stays beside the page, revealing the page's own row.
-        await expect(sidebar).toBeVisible();
+        // A dock app hides the Messages sidebar but retains it.
+        await expect(sidebar).toHaveCount(0);
         expect(await node.evaluate((element) => element.isConnected)).toBe(
           true,
         );
@@ -645,7 +639,7 @@ for (const destination of ["Workflows", "Settings", "Back/Forward"]) {
     else await expect(group.locator("summary")).toBeInViewport({ ratio: 1 });
     if (destination === "Back/Forward") {
       await button(page, "Go forward").click();
-      await expect(sidebar).toBeVisible();
+      await expect(sidebar).toHaveCount(0);
       expect(await node.evaluate((element) => element.isConnected)).toBe(true);
       await expect(
         page.getByRole("region", { name: "Channel message history" }),

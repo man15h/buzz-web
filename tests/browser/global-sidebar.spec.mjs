@@ -1,6 +1,7 @@
 import { test, expect } from "./fixture.mjs";
 import {
   chooseViewOption,
+  dockTab,
   expectViewOption,
   openPage,
   closeMenus,
@@ -85,8 +86,7 @@ test("a replacement sidebar unmounts Messages and returning restores its view", 
     .toBe(true);
   expect(await original.evaluate((element) => element.isConnected)).toBe(false);
   await expect(page.locator("[data-channel-id]")).toHaveCount(0);
-  // The retired rail was the way back; Messages is no longer a listed page.
-  await openPage(page, "Messages");
+  await dockTab(page, "Messages").click();
   await expect(list).toBeVisible();
   await expect
     .poll(() => list.evaluate((element) => element.scrollTop))

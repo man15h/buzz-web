@@ -4,7 +4,7 @@ import {
   openPluginView,
   setPluginEnabled,
 } from "./plugin-settings.mjs";
-import { openCommunityPicker } from "./navigation.mjs";
+import { dockTab, openCommunityPicker } from "./navigation.mjs";
 import {
   closeSettings,
   openSettings,
@@ -51,9 +51,7 @@ test("cold app startup follows defaults and activates opt-in Bestie setup", asyn
   await fresh.reload();
   await expect.poll(choices).toEqual({});
   await openPage(fresh, "Messages");
-  const destination = fresh
-    .getByRole("navigation", { name: "Pages", exact: true })
-    .getByRole("button", { name: "Create an agent", exact: true });
+  const destination = dockTab(fresh, "Create an agent");
   await expect(destination).toBeVisible();
   await destination.click();
   const setup = fresh.getByRole("region", { name: "Bestie" });
@@ -114,9 +112,7 @@ test("an untouched client profile keeps its defaults and can opt in to Docs", as
     });
     await closeSettings(upgraded);
   }
-  const docs = upgraded
-    .getByRole("navigation", { name: "Pages", exact: true })
-    .getByRole("button", { name: "Docs", exact: true });
+  const docs = dockTab(upgraded, "Docs");
   await expect(docs).toHaveCount(0);
   await plugins(upgraded);
   await searchBrowsePlugins(upgraded, "Docs");
@@ -143,11 +139,7 @@ test("an existing profile can opt in to Bestie and keep its choice across reload
 }) => {
   await page.goto(app.origin);
   await openPage(page, "Messages");
-  await expect(
-    page
-      .getByRole("navigation", { name: "Pages", exact: true })
-      .getByRole("button", { name: "Create an agent", exact: true }),
-  ).toHaveCount(0);
+  await expect(dockTab(page, "Create an agent")).toHaveCount(0);
   await plugins(page);
   const bestie = pluginAction(page, "Bestie");
   for (const name of ["GitHub", "Terminal", "Builderlab", "Attention"])
@@ -171,9 +163,7 @@ test("an existing profile can opt in to Bestie and keep its choice across reload
       .locator(".shell-header")
       .getByRole("button", { name: "Create an agent", exact: true }),
   ).toHaveCount(0);
-  const destination = page
-    .getByRole("navigation", { name: "Pages", exact: true })
-    .getByRole("button", { name: "Create an agent", exact: true });
+  const destination = dockTab(page, "Create an agent");
   await expect(destination).toBeVisible();
   await destination.click();
   const bestiePage = page.getByRole("region", { name: "Bestie" });
@@ -194,11 +184,7 @@ test("an existing profile can opt in to Bestie and keep its choice across reload
   await expect(bestie).toHaveAccessibleName(/^Enable /);
   // The workspace behind Settings is hidden from the accessibility tree.
   await closeSettings(page);
-  await expect(
-    page
-      .getByRole("navigation", { name: "Pages", exact: true })
-      .getByRole("button", { name: "Create an agent", exact: true }),
-  ).toHaveCount(0);
+  await expect(dockTab(page, "Create an agent")).toHaveCount(0);
 });
 
 // Browser startup must migrate a pre-snapshot profile before activating plugins.

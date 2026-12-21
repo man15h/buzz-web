@@ -1,4 +1,4 @@
-import { activityRow } from "./navigation.mjs";
+import { activityRow, dockTab } from "./navigation.mjs";
 import { readFileSync } from "node:fs";
 import { test, expect } from "./fixture.mjs";
 import {
@@ -858,11 +858,9 @@ test("header openings keep focus while a main-pane thread is retained", async ({
     .get("primary/alpha")
     .find((row) => row.content.startsWith("Thread root"));
   const main = page.locator("[data-main-workspace]");
-  // Messages is no longer a tab: the window header's Back button returns to it.
+  // The window header's Back button returns to Messages.
   const messages = page.getByRole("button", { name: "Go back", exact: true });
-  const projects = page
-    .getByRole("navigation", { name: "Pages", exact: true })
-    .getByRole("button", { name: "Workflows", exact: true });
+  const projects = dockTab(page, "Workflows");
   const inbox = activityRow(page);
   for (const leave of [inbox, projects]) {
     await page
