@@ -116,7 +116,10 @@ test.extend({ companionFixture: true })(
         .toBe(page.viewportSize().width);
     };
     const showNavigation = async () => {
-      // Messages owns the channel sidebar.
+      // Messages owns the channel sidebar; a left bar app replaces it.
+      const messages = dockTab(page, "Messages");
+      if ((await messages.getAttribute("aria-selected")) !== "true")
+        await messages.click();
       if (page.viewportSize().width <= 650) await settleShellToggle(page);
       const show = page.getByRole("button", {
         name: "Show navigation",
@@ -322,6 +325,8 @@ test("Bestie stays clickable while its invitation artwork rotates", async ({
   await expect(
     page.getByRole("region", { name: "Bestie", exact: true }),
   ).toBeVisible();
+  // Bestie replaces the channel sidebar until Messages brings it back.
+  await dockTab(page, "Messages").click();
   await page
     .getByRole("navigation", { name: "Subscribed channels" })
     .getByRole("button", { name: "Alpha", exact: true })
