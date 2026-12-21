@@ -381,10 +381,6 @@
     padding-inline: var(--space-panel-gap);
     padding-bottom: var(--space-panel-gap);
   }
-  /* The left bar's own inset already separates it from the workspace. */
-  .shell-side-dock ~ .shell-workspace > .shell-body {
-    padding-inline-start: 0;
-  }
   /* Keep the modal portal outside the query container so its fixed backdrop
      still blocks the whole window, including the header. */
   /* Beneath the titlebar, the workspace is one continuous sheet, edge to edge
