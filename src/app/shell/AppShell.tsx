@@ -4,6 +4,8 @@ import { PageNavigation } from "./PageNavigation";
 import {
   navigationOwner,
   listsInSidebar,
+  orderPages,
+  pagePlacement,
   pinnedPages,
   legacySidebarAvailable,
 } from "./presentation";
@@ -337,6 +339,15 @@ function AppShellContent({
     pluginPins,
     allPlugins,
   ]);
+  const dockPages = useMemo(
+    () =>
+      orderPages(
+        pages.filter((page) => pagePlacement(page) === "dock"),
+        "dock",
+      ),
+    [pages],
+  );
+  const selectedDockPage = dockPages.some((page) => page.key === owner);
   // The header's chrome follows its own inputs, not each visit the shell
   // renders for: a channel switch changes only the page and the sidebar.
   const chrome = useMemo(
@@ -499,72 +510,97 @@ function AppShellContent({
       {chrome}
       <div className="shell-title-bar-rows">{titleBarRows}</div>
 
-      <div className="shell-workspace">
-        <div
-          ref={workspaceRef}
-          className="shell-dialog-frame"
-          data-shell-dialog-frame=""
-        />
-        <div
-          className={`shell-body ${selected === "settings" ? "shell-body-settings" : ""}`}
-        >
-          <div className="relative flex min-h-0 min-w-0 flex-1">
-            <div className="shell-content">
-              <div
-                id="shell-navigation"
-                hidden={!hasNavigation}
-                className="shell-navigation"
-                data-sidebar-collapsible={
-                  (collapsibleSidebar && !narrow) || undefined
-                }
-                data-sidebar-open={visibleSidebar || undefined}
-                aria-hidden={(collapsibleSidebar || narrow) && !visibleSidebar}
-                inert={(collapsibleSidebar || narrow) && !visibleSidebar}
-                data-expanded={navigationOpen}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Escape" &&
-                    !event.shiftKey &&
-                    navigationOpen &&
-                    !event.defaultPrevented
-                  ) {
-                    // Closing the drawer consumes Escape, so it marks nothing read.
-                    event.preventDefault();
-                    setNavigationOpen(false);
-                    navigationToggle.current?.focus();
+      <div className="shell-frame">
+        {dockPages.length > 0 && (
+          <nav className="shell-side-dock" aria-label="Apps dock">
+            <div className="shell-dock-pages">
+              <PageNavigation
+                pages={dockPages}
+                selected={owner}
+                currentPage={selected}
+                onSelect={onSelect}
+                placement="dock"
+              />
+            </div>
+          </nav>
+        )}
+        <div className="shell-workspace">
+          <div
+            ref={workspaceRef}
+            className="shell-dialog-frame"
+            data-shell-dialog-frame=""
+          />
+          <div
+            className={`shell-body ${selected === "settings" ? "shell-body-settings" : ""}`}
+          >
+            <div className="relative flex min-h-0 min-w-0 flex-1">
+              <div className="shell-content">
+                <div
+                  id="shell-navigation"
+                  hidden={!hasNavigation}
+                  className="shell-navigation"
+                  data-sidebar-collapsible={
+                    (collapsibleSidebar && !narrow) || undefined
                   }
-                }}
-              >
-                <div className="shell-navigation-content">{navigation}</div>
-              </div>
-              <main
-                id="main-content"
-                tabIndex={-1}
-                className="min-h-0 min-w-0 flex-1"
-              >
-                <PanelFrame scope={connection.scope} companion={companion}>
-                  <div
-                    id={`shell-page-${owner}`}
-                    className={
-                      fillsWorkspace
-                        ? "buzz-tabs-panel h-full min-h-0"
-                        : "buzz-tabs-panel h-full min-h-0 overflow-y-auto px-2 pt-10 pb-8 sm:px-4 sm:pt-14 sm:pb-10"
+                  data-sidebar-open={visibleSidebar || undefined}
+                  aria-hidden={
+                    (collapsibleSidebar || narrow) && !visibleSidebar
+                  }
+                  inert={(collapsibleSidebar || narrow) && !visibleSidebar}
+                  data-expanded={navigationOpen}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Escape" &&
+                      !event.shiftKey &&
+                      navigationOpen &&
+                      !event.defaultPrevented
+                    ) {
+                      // Closing the drawer consumes Escape, so it marks nothing read.
+                      event.preventDefault();
+                      setNavigationOpen(false);
+                      navigationToggle.current?.focus();
                     }
-                  >
+                  }}
+                >
+                  <div className="shell-navigation-content">{navigation}</div>
+                </div>
+                <main
+                  id="main-content"
+                  tabIndex={-1}
+                  className="min-h-0 min-w-0 flex-1"
+                >
+                  <PanelFrame scope={connection.scope} companion={companion}>
                     <div
+                      id={`shell-page-${owner}`}
+                      {...(selectedDockPage
+                        ? {
+                            role: "tabpanel",
+                            "data-focus-inset": "",
+                            "aria-labelledby": `shell-page-${owner}-tab`,
+                            tabIndex: 0,
+                          }
+                        : {})}
                       className={
                         fillsWorkspace
-                          ? "h-full min-h-0"
-                          : "mx-auto w-full max-w-4xl"
+                          ? "buzz-tabs-panel h-full min-h-0"
+                          : "buzz-tabs-panel h-full min-h-0 overflow-y-auto px-2 pt-10 pb-8 sm:px-4 sm:pt-14 sm:pb-10"
                       }
                     >
-                      <OpenCommunitySwitcher value={openSwitcher}>
-                        {children}
-                      </OpenCommunitySwitcher>
+                      <div
+                        className={
+                          fillsWorkspace
+                            ? "h-full min-h-0"
+                            : "mx-auto w-full max-w-4xl"
+                        }
+                      >
+                        <OpenCommunitySwitcher value={openSwitcher}>
+                          {children}
+                        </OpenCommunitySwitcher>
+                      </div>
                     </div>
-                  </div>
-                </PanelFrame>
-              </main>
+                  </PanelFrame>
+                </main>
+              </div>
             </div>
           </div>
         </div>

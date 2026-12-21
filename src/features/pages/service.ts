@@ -67,8 +67,9 @@ export type Page = Readonly<{
   primary?: boolean;
   /** Set false to omit this page from Search and Voice Jump. Deep links still work. */
   searchable?: boolean;
-  /** Retired. Every primary page is reachable from the Messages sidebar's
-   * Plugins card; any value here is still accepted and changes nothing.
+  /** Preferred navigation location for a primary page: a row in the Messages
+   * sidebar's Plugins card (the default) or a tab on the left bar. `topbar`
+   * and `toolbar` are older aliases for `dock`, still accepted.
    */
   placement?: "sidebar" | "dock" | "topbar" | "toolbar";
   /**

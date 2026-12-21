@@ -35,10 +35,16 @@ export function orderSearchablePages(pages: readonly RegisteredPage[]) {
   return orderPages(pages.filter((page) => page.searchable !== false));
 }
 
-export function orderPages(pages: readonly RegisteredPage[]) {
+// The left bar leads with Messages and Reminders; every other app follows A–Z.
+const dockOrder = ["buzz.channels/channels", "buzz.reminders/reminders"];
+export function orderPages(
+  pages: readonly RegisteredPage[],
+  location: "default" | "dock" = "default",
+) {
+  const order = location === "dock" ? dockOrder : bundledOrder;
   const rank = (page: RegisteredPage) => {
-    const slot = bundledOrder.indexOf(page.key);
-    return slot === -1 ? bundledOrder.length : slot;
+    const slot = order.indexOf(page.key);
+    return slot === -1 ? order.length : slot;
   };
   return [...pages].sort(
     (a, b) =>
@@ -150,11 +156,32 @@ export function pinnedPages(
   return open ? [...pinned, open] : pinned;
 }
 
-/** Every primary app is a row in the Messages sidebar's Plugins card,
- * whatever placement it registered. Messages itself is the sidebar, so it
- * needs no row. */
+/** Where a primary app's navigation lives: a tab on the left bar, or a row in
+ * the Messages sidebar's Plugins card. Chat plugins stay in the sidebar. */
+export function pagePlacement(page: RegisteredPage) {
+  if (!page.primary) return undefined;
+  switch (page.key) {
+    case "buzz.inbox/inbox":
+    case "buzz.drafts-and-sent/drafts-sent":
+      return "sidebar";
+    case "buzz.channels/channels":
+    case "buzz.reminders/reminders":
+    case "buzz.agents/agents":
+    case "buzz.workflows/workflows":
+    case "buzz.bestie/bestie":
+      return "dock";
+    default:
+      // `topbar` and `toolbar` predate the left bar; both mean it.
+      return page.placement === undefined || page.placement === "sidebar"
+        ? "sidebar"
+        : "dock";
+  }
+}
+
+/** A row in the Messages sidebar's Plugins card. Left bar apps, Messages
+ * among them, have no row. */
 export function listsInSidebar(page: RegisteredPage) {
-  return Boolean(page.primary) && page.key !== "buzz.channels/channels";
+  return pagePlacement(page) === "sidebar";
 }
 
 /** The app whose navigation lists a destination: the shell shows that app's

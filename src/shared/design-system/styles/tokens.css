@@ -1814,7 +1814,7 @@
   --affordance-sidebar-row-active-hover: var(--accent-4);
   --border-sidebar-row-active: var(--accent-8);
   --border-row-control-active: var(--accent-11);
-  /* Corner counts keep a dark fill and readable accent ink in both modes. */
+  /* Left bar counts: a dark fill with readable accent ink. */
   --surface-dock-count: var(--mono-2-dark);
   --text-dock-count: var(--accent-link-dark);
   /* A tile's corner count: the strong accent fill with its own ink. */
@@ -1872,9 +1872,9 @@
   --affordance-sidebar-row-active-hover: var(--accent-4);
   --border-sidebar-row-active: var(--accent-8);
   --border-row-control-active: var(--accent-11);
-  /* Corner counts keep a dark fill and readable accent ink in both modes. */
-  --surface-dock-count: var(--mono-2-dark);
-  --text-dock-count: var(--accent-link-dark);
+  /* On the dark bar a dark fill would vanish, so the count turns light. */
+  --surface-dock-count: var(--mono-12-dark);
+  --text-dock-count: var(--mono-2-dark);
   /* A tile's corner count: the strong accent fill with its own ink. */
   --surface-corner-count: var(--accent-9);
   --text-corner-count: var(--accent-contrast);
