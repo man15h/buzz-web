@@ -68,12 +68,12 @@ async function expectNonPaging(page, app, ahead = []) {
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const companionLauncher = (page, name) =>
   button(page, name).and(page.locator("button[aria-expanded]"));
-// Every page is a row in the Messages sidebar's Plugins card.
+// Global destinations live in the dock independently of the Messages sidebar.
 const destinationTitles = ["Create an agent", "Workflows"];
 const dockDestinations = (page, options = {}) =>
   page
-    .getByRole("navigation", { name: "Pages", ...options })
-    .getByRole("button", {
+    .getByRole("navigation", { name: "Apps dock", ...options })
+    .getByRole("tab", {
       name: /^(Create an agent|Bestie|Workflows)(?: \d+ unread)?$/,
       ...options,
     });
@@ -163,29 +163,32 @@ async function shellFits(page, width, bestieLabel = "Create an agent") {
   });
   const destinations = dockDestinations(page);
   await expect(destinations).toHaveText([bestieLabel, "Workflows"]);
-  const sidebarBounds = await box(sidebar);
-  // Pages, including the bundled Drafts & sent, are rows of the sidebar's
-  // Plugins card. A row's draft count may follow its label.
+  const dock = await box(page.getByRole("navigation", { name: "Apps dock" }));
+  for (const destination of [destinations.first(), destinations.last()]) {
+    await destination.scrollIntoViewIfNeeded();
+    await expect(destination).toBeInViewport();
+    const bounds = await box(destination);
+    expect(bounds.x).toBeGreaterThanOrEqual(dock.x);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(dock.x + dock.width);
+  }
+  // Sidebar pages, such as the bundled Drafts & sent, stay rows of the
+  // sidebar's Plugins card instead of the dock. A row's draft count may
+  // follow its label.
   const drafts = sidebar
     .getByRole("navigation", { name: "Pages" })
     .getByRole("button", { name: /^Drafts & sent/ });
   await expect(drafts).toHaveText(/^Drafts & sent(?:\d+)?$/);
-  for (const destination of [
-    destinations.first(),
-    destinations.last(),
-    drafts,
-  ]) {
-    await destination.scrollIntoViewIfNeeded();
-    await expect(destination).toBeInViewport();
-    const bounds = await box(destination);
-    expect(bounds.x).toBeGreaterThanOrEqual(sidebarBounds.x);
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(
-      sidebarBounds.x + sidebarBounds.width,
-    );
-  }
-  // The retired icon rail is gone: no destination is a dock tab.
+  await drafts.scrollIntoViewIfNeeded();
+  const sidebarBounds = await box(sidebar);
+  const draftsBounds = await box(drafts);
+  expect(draftsBounds.x).toBeGreaterThanOrEqual(sidebarBounds.x);
+  expect(draftsBounds.x + draftsBounds.width).toBeLessThanOrEqual(
+    sidebarBounds.x + sidebarBounds.width,
+  );
   await expect(
-    page.getByRole("navigation", { name: "Apps dock", includeHidden: true }),
+    page
+      .getByRole("navigation", { name: "Apps dock" })
+      .getByRole("tab", { name: /Drafts & sent/ }),
   ).toHaveCount(0);
   const actions = await box(page.locator(".shell-actions"));
   const communities = await box(
@@ -395,12 +398,11 @@ test("joined sidebar and workspace surface, real link panel and compact communit
   // Search selection and the header share page state, so Workflows is current.
   // The host focuses main when the independent page opens.
   await expect(page.getByRole("main")).toBeFocused();
-  // The page is a row of the Messages sidebar, which stays its owner; at this
-  // width the sidebar is a hidden drawer.
+  // The page is a dock app that owns itself, so its tab is the selected one.
   const hiddenDestinations = dockDestinations(page, { includeHidden: true });
   await expect(hiddenDestinations).toHaveText(destinationTitles);
   await expect(
-    hiddenDestinations.and(page.locator("[aria-current]")),
+    hiddenDestinations.and(page.locator('[aria-selected="true"]')),
   ).toHaveText(["Workflows"]);
   await openSettings(page);
   await expect(

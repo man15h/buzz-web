@@ -390,7 +390,7 @@ confirmedPresence(
       await expect(
         page.getByRole("button", { name: /^Community switcher:/ }),
       ).toBeFocused();
-      // The account controls follow search in the header; there is no dock.
+      // The account controls follow search in the header.
       await tab(true);
       await expect(button(page, "Search Buzz")).toBeFocused();
     }

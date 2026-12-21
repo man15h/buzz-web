@@ -3,6 +3,7 @@ import { test, expect } from "./fixture.mjs";
 import { open } from "./timeline.mjs";
 import {
   closeMenus,
+  dockTab,
   moreActionsButton,
   openPage,
   openSortMenu,
@@ -121,13 +122,10 @@ test.describe("section sort persistence", () => {
     await expect.poll(order).toEqual(alphaOrder);
     await page.unroute("**/sidebar-sort");
     // Error ownership is session-scoped, not coupled to the dismissed menu/page.
-    await page
-      .getByRole("navigation", { name: "Pages", exact: true })
-      .getByRole("button", { name: "Agents", exact: true })
-      .click();
-    // The sidebar, and the session-owned error in it, stay beside the page.
-    await expect(sidebar).toBeVisible();
-    await expect(error).toBeVisible();
+    // Agents is a dock app with no Messages sidebar, so the error leaves with it.
+    await dockTab(page, "Agents").click();
+    await expect(sidebar).toBeHidden();
+    await expect(error).toBeHidden();
     await openPage(page, "Messages");
     await expect(sidebar).toBeVisible();
     await expect(error).toBeVisible();

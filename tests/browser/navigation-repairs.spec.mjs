@@ -1,5 +1,5 @@
 import { selectCommunity } from "./navigation.mjs";
-import { openPage } from "./navigation.mjs";
+import { dockTab, openPage } from "./navigation.mjs";
 import { test, expect } from "./fixture.mjs";
 import { open } from "./timeline.mjs";
 
@@ -87,8 +87,7 @@ test("keyboard Retry hands off focus while reconnecting a failed Messages tab op
   await expect
     .poll(async () => (await entry(page)).target.pageId)
     .toBe("workflows");
-  // Messages is no longer a tab: its sidebar lists the apps, and the page
-  // search opens Messages from the keyboard.
+  // The page search opens Messages from the keyboard.
   await openPage(page, "Messages", { connected: false });
   // A refused connection is a connection failure, whatever the visit was.
   await expect(
@@ -234,10 +233,7 @@ launchTest(
     await expect(button(card, "Go to Messages")).toBeVisible();
     await openPage(page, "Workflows");
     await expect(failed).toBeHidden();
-    await page
-      .getByRole("navigation", { name: "Pages", exact: true })
-      .getByRole("button", { name: "Agents", exact: true })
-      .click();
+    await dockTab(page, "Agents").click();
     await page.evaluate(() => {
       location.hash = "#buzz=%7B";
     });

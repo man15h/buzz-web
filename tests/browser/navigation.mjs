@@ -45,6 +45,16 @@ export function activityRow(page) {
     .getByRole("button", { name: /^Activity(?: \d+ unread)?$/ });
 }
 
+// Messages, Saved, Agents, Workflows, Bestie and pages placed on the dock are
+// tabs on the left bar, each named by its page.
+export function appsDock(page) {
+  return page.getByRole("navigation", { name: "Apps dock", exact: true });
+}
+
+export function dockTab(page, name) {
+  return appsDock(page).getByRole("tab", { name, exact: true });
+}
+
 export async function openPage(page, name, { connected = true } = {}) {
   // The community switcher appears after local startup has replaced the launch view.
   await expect(

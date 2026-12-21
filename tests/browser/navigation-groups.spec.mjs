@@ -1138,14 +1138,7 @@ scrollTest(
     });
     expect(scroll).toBeGreaterThan(100);
     await openPage(page, "Workflows");
-    // The sidebar stays beside app pages, keeping its scroll.
-    await expect(sidebar).toBeVisible();
-    // Opening the page revealed its own row at the top of the list. Scroll
-    // back to Beta's offset, as a reader would, before returning.
-    await sidebar.evaluate((element, top) => {
-      element.scrollTop = top;
-    }, scroll);
-    expect(await sidebar.evaluate((element) => element.scrollTop)).toBe(scroll);
+    await expect(sidebar).toBeHidden();
     let release;
     const held = new Promise((resolve) => {
       release = resolve;
@@ -1225,8 +1218,7 @@ test("Move and Create persist across apps", async ({ page, app }) => {
     exact: true,
   });
   await expect(projects).toBeVisible();
-  // The Messages sidebar stays beside app pages.
-  await expect(sidebar(page)).toBeVisible();
+  await expect(sidebar(page)).toBeHidden();
   await openPage(page, "Messages");
   const node = await sidebar(page).elementHandle();
   const menu = await openMove(page, rowIn(page, "group:work"));
@@ -1257,7 +1249,7 @@ test("Move and Create persist across apps", async ({ page, app }) => {
   expect(await node.evaluate((element) => element.isConnected)).toBe(true);
   await page.reload();
   await expect(projects).toBeVisible();
-  await expect(sidebar(page)).toBeVisible();
+  await expect(sidebar(page)).toBeHidden();
   await openPage(page, "Messages");
   await expect(rowIn(page, `group:${section.id}`)).toBeVisible();
 });

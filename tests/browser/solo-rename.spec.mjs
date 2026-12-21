@@ -1,5 +1,5 @@
 import { test, expect } from "./fixture.mjs";
-import { newChat } from "./navigation.mjs";
+import { dockTab, newChat } from "./navigation.mjs";
 import { animationsSettled } from "./animations.mjs";
 
 const alpha = "33333333-3333-4333-8333-333333333333";
@@ -826,12 +826,8 @@ test.describe("plugin-owned Solo lifecycle", () => {
     app,
   }) => {
     await regionFixture(page, app, [id]);
-    // Messages has no dock tab; its conversation list on screen marks the shell
-    // as being in Messages.
-    const messages = page.getByRole("navigation", {
-      name: "Subscribed channels",
-    });
-    await expect(messages).toBeVisible();
+    const messages = dockTab(page, "Messages");
+    await expect(messages).toHaveAttribute("aria-selected", "true");
     const row = regionRow(page, id);
     await expect(row).toBeVisible();
     await row.click();
@@ -849,7 +845,7 @@ test.describe("plugin-owned Solo lifecycle", () => {
       .click();
     await expect(dialog).toHaveCount(0);
     await expect(row).toHaveCount(0);
-    await expect(messages).toBeVisible();
+    await expect(messages).toHaveAttribute("aria-selected", "true");
     await expect(page).toHaveURL(/solo-draft/);
     expect(
       app.report.lifecyclePublications.map((event) => [event.kind, event.tags]),

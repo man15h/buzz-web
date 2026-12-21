@@ -11,6 +11,7 @@ import {
   navigationOwner,
   listsInSidebar,
   orderPages,
+  pagePlacement,
   pagePresentation,
   pinnedPages,
   resolvePluginPins,
@@ -133,18 +134,59 @@ describe("page mark precedence", () => {
   });
 });
 
-// There is no separate dock: every requested placement lists the app in the
-// Messages sidebar, except bundled Messages, which is the sidebar itself.
 test.each([
-  ["bundled Messages", "toolbar", false, messages],
-  ["bundled Activity", "dock", true, inbox],
-  ["a plugin", "topbar", true, page("example.plugin/main", "Plugin")],
+  ["bundled Messages", "toolbar", "dock", messages],
+  [
+    "bundled Reminders",
+    undefined,
+    "dock",
+    page("buzz.reminders/reminders", "Reminders"),
+  ],
+  ["bundled Agents", undefined, "dock", page("buzz.agents/agents", "Agents")],
+  [
+    "bundled Workflows",
+    undefined,
+    "dock",
+    page("buzz.workflows/workflows", "Workflows"),
+  ],
+  ["bundled Bestie", "sidebar", "dock", bestie],
+  ["bundled Activity", "dock", "sidebar", inbox],
+  [
+    "bundled Drafts & sent",
+    "dock",
+    "sidebar",
+    page("buzz.drafts-and-sent/drafts-sent", "Drafts & sent"),
+  ],
+  ["a plugin", undefined, "sidebar", page("example.plugin/main", "Plugin")],
+  ["a plugin", "sidebar", "sidebar", page("example.plugin/main", "Plugin")],
+  ["a plugin", "dock", "dock", page("example.plugin/main", "Plugin")],
+  // Pre-dock names stay accepted and resolve to the dock.
+  ["a plugin", "topbar", "dock", page("example.plugin/main", "Plugin")],
+  ["a plugin", "toolbar", "dock", page("example.plugin/main", "Plugin")],
 ] as const)(
-  "%s with %s placement lists in the sidebar: %s",
-  (_name, placement, listed, input) => {
-    expect(listsInSidebar({ ...input, primary: true, placement })).toBe(listed);
+  "%s with %s placement goes to the %s",
+  (_name, placement, expected, input) => {
+    const primary = {
+      ...input,
+      primary: true,
+      ...(placement ? { placement } : {}),
+    };
+    expect(pagePlacement(primary)).toBe(expected);
+    expect(listsInSidebar(primary)).toBe(expected === "sidebar");
   },
 );
+
+test("the dock leads with Messages and Reminders, then sorts A–Z", () => {
+  const reminders = page("buzz.reminders/reminders", "Reminders");
+  const agents = page("buzz.agents/agents", "Agents");
+  const workflows = page("buzz.workflows/workflows", "Workflows");
+  expect(
+    orderPages(
+      [workflows, bestie, reminders, projects, agents, messages],
+      "dock",
+    ),
+  ).toEqual([messages, reminders, agents, bestie, projects, workflows]);
+});
 
 describe("navigation owner", () => {
   const primary = (
@@ -169,9 +211,9 @@ describe("navigation owner", () => {
     ["example.sidebar/main", messages.key],
     ["example.listed/main", messages.key],
     ["example.own-sidebar/main", messages.key],
-    // Apps that asked for the retired dock are listed there too.
-    ["example.header/main", messages.key],
-    ["example.tools/main", messages.key],
+    // Dock apps own themselves.
+    ["example.header/main", "example.header/main"],
+    ["example.tools/main", "example.tools/main"],
     // Destinations without a navigation entry select nothing in the dock.
     ["example.linked/main", "example.linked/main"],
     ["settings", "settings"],
@@ -195,6 +237,7 @@ test("unlisted conversation pages keep Messages without adding a navigation row"
     primary: false,
     conversationNavigation: true,
   };
+  expect(pagePlacement(taskPage)).toBeUndefined();
   expect(listsInSidebar(taskPage)).toBe(false);
   expect(
     navigationOwner([{ ...messages, primary: true }, taskPage], taskPage.key),

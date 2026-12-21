@@ -2,6 +2,7 @@ import { pauseClock } from "./clock.mjs";
 import {
   activityRow,
   closeSettings,
+  dockTab,
   openSettings,
   selectCommunity,
   settingsSections,
@@ -90,8 +91,6 @@ test.extend({ companionFixture: true })(
     const sidebar = page.getByRole("navigation", {
       name: "Subscribed channels",
     });
-    // Every page is a row in the Messages sidebar's Plugins card.
-    const pages = page.getByRole("navigation", { name: "Pages", exact: true });
     const launcher = page.locator(
       '.shell-header button[aria-label="Companion fixture"]',
     );
@@ -131,14 +130,13 @@ test.extend({ companionFixture: true })(
     };
     const openPage = async (name) => {
       await showNavigation();
+      // Activity is a sidebar row; Bestie is a tab on the dock.
       if (name === "Activity") await activityRow(page).click();
       else
-        await pages
-          .getByRole("button", {
-            name: name === "Bestie" ? "Create an agent" : name,
-            exact: true,
-          })
-          .click();
+        await dockTab(
+          page,
+          name === "Bestie" ? "Create an agent" : name,
+        ).click();
       const body = page.getByRole("region", { name, exact: true });
       await expect(
         name === "Activity"
@@ -299,11 +297,7 @@ test("Bestie stays clickable while its invitation artwork rotates", async ({
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.clock.install();
   await open(page, app);
-  const pages = page.getByRole("navigation", { name: "Pages", exact: true });
-  const bestie = pages.getByRole("button", {
-    name: "Create an agent",
-    exact: true,
-  });
+  const bestie = dockTab(page, "Create an agent");
   const image = bestie.locator("img");
   await expect
     .poll(() => image.evaluate((element) => element.naturalWidth))
@@ -324,7 +318,7 @@ test("Bestie stays clickable while its invitation artwork rotates", async ({
     await page.mouse.up();
     await page.clock.resume();
   }
-  await expect(bestie).toHaveAttribute("aria-current", "page");
+  await expect(bestie).toHaveAttribute("aria-selected", "true");
   await expect(
     page.getByRole("region", { name: "Bestie", exact: true }),
   ).toBeVisible();
@@ -332,10 +326,10 @@ test("Bestie stays clickable while its invitation artwork rotates", async ({
     .getByRole("navigation", { name: "Subscribed channels" })
     .getByRole("button", { name: "Alpha", exact: true })
     .click();
-  await expect(bestie).not.toHaveAttribute("aria-current");
+  await expect(bestie).toHaveAttribute("aria-selected", "false");
   await bestie.focus();
   await page.keyboard.press("Enter");
-  await expect(bestie).toHaveAttribute("aria-current", "page");
+  await expect(bestie).toHaveAttribute("aria-selected", "true");
 });
 
 // A real grid/overlay measurement is needed: DOM presence misses implicit columns.
