@@ -380,7 +380,9 @@ export function SidebarCardResize({
         }
       for (const row of now)
         if (!watching.has(row) && !row.hasAttribute("data-card-stub")) {
-          sized.observe(row);
+          // The border box: padding can grow a fixed-height row's outside
+          // while its content box stays put.
+          sized.observe(row, { box: "border-box" });
           watching.add(row);
         }
     };

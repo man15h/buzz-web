@@ -387,10 +387,18 @@
      them (Channels.module.css), and a hairline divides the list from the
      conversation. The narrow drawer keeps its cards on the window's tint. */
   @media not all and (max-width: 650px) {
-    .shell-workspace :is(.shell-sidebar, .shell-sidebar-default) {
-      margin-inline-end: 0;
-      padding-inline-end: var(--space-1);
-      border-inline-end: 1px solid var(--border-standard);
+    /* The pane's gutter and hairline are painted in the sidebar's 4px
+       margin, outside its box, so the list keeps the full width the resize
+       handle reports. The gutter takes the sheet's fill, so a backdrop's
+       glass never shows through it. Only the outer pane paints them: a
+       page's own sidebar nests a default sidebar inside the shell slot. */
+    .shell-workspace
+      :is(.shell-sidebar, .shell-sidebar-default):not(
+        :is(.shell-sidebar, .shell-sidebar-default) *
+      ) {
+      box-shadow:
+        calc(var(--space-1) - 1px) 0 0 0 var(--surface-panel),
+        var(--space-1) 0 0 0 var(--border-standard);
     }
     /* On a backdrop's glass the conversation stays opaque, so the list pane
        paints the same fill as one block, with no glass between its groups. */
