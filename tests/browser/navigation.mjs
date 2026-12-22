@@ -58,11 +58,40 @@ export function dockTab(page, name) {
 // The left bar sits beside the page at every width. A journey that pins the
 // page's own width at a phone size widens the window by the bar, so the page
 // keeps the width the journey was written for.
+let dockBarriers = 0;
 export async function widenForDock(page, width, height) {
   const dock = await page
     .locator(".shell-side-dock")
     .evaluate((node) => node.getBoundingClientRect().width);
   await page.setViewportSize({ width: Math.ceil(width + dock), height });
+  // Barrier: a lazy image added on screen now is requested only after the
+  // browser has laid out and evaluated lazy loading at the new width, so the
+  // caller never mounts content into a half-resized page.
+  const url = `https://dock-barrier.example/${++dockBarriers}.png`;
+  let requested = false;
+  await page.route(url, (route) => {
+    requested = true;
+    return route.fulfill({ status: 204 });
+  });
+  await page.evaluate((src) => {
+    const sentinel = document.createElement("img");
+    sentinel.loading = "lazy";
+    sentinel.alt = "";
+    sentinel.dataset.dockBarrier = "";
+    sentinel.style.cssText =
+      "position: fixed; top: 0; left: 0; width: 1px; height: 1px;";
+    sentinel.src = src;
+    document.body.append(sentinel);
+  }, url);
+  await expect
+    .poll(() => requested, { message: "lazy sentinel requested after widen" })
+    .toBe(true);
+  await page.evaluate(() =>
+    document
+      .querySelectorAll("img[data-dock-barrier]")
+      .forEach((node) => node.remove()),
+  );
+  await page.unroute(url);
 }
 
 export async function openPage(page, name, { connected = true } = {}) {
