@@ -187,13 +187,14 @@ function createBuildConfig(normalized, outDir) {
                 const exported = pluginFixtures
                   ? "fixturePlugins"
                   : "companionPlugins";
+                // This sees compiled code, so match no indentation or commas.
                 // Keep the companion after the built-ins so catalog scrolling
                 // remains part of its focus-restoration journey.
                 const injected = pluginFixtures
                   ? code.replace("= [", `= [ ...${exported},`)
                   : code.replace(
-                      "  ...orgPlugins,\n];",
-                      `  ...orgPlugins,\n  ...${exported},\n];`,
+                      /\.\.\.orgPlugins,?\s*\]/,
+                      `...orgPlugins, ...${exported}]`,
                     );
                 // A reshaped plugin list would otherwise build without them.
                 if (injected === code)
