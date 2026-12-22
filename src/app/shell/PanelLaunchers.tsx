@@ -44,19 +44,20 @@ export function PanelLaunchers({
       ),
     );
 }
-export function PanelTitleBarRows({
+/** Title bar controls between Forward and Search, in panel order. */
+export function PanelTitleBarStart({
   panels,
 }: {
   panels: readonly RegisteredPanel[];
 }) {
   return panels.map(
     (panel) =>
-      panel.titleBarRow && (
+      panel.titleBarStart && (
         <ToolbarBoundary
           key={`${panel.key}:${panel.revision}`}
           title={panel.title}
         >
-          <panel.titleBarRow />
+          <panel.titleBarStart />
         </ToolbarBoundary>
       ),
   );

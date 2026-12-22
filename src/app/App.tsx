@@ -88,7 +88,7 @@ import {
 } from "./shell/LaunchWindowControls";
 import { pagePresentation, shellPresentation } from "./shell/presentation";
 import { usePanelLauncher } from "./shell/usePanelLauncher";
-import { PanelLaunchers, PanelTitleBarRows } from "./shell/PanelLaunchers";
+import { PanelLaunchers, PanelTitleBarStart } from "./shell/PanelLaunchers";
 import { ShellBackdrops } from "../features/backdrops/ShellBackdrops";
 import { PanelCard } from "../features/panels/PanelCard";
 import {
@@ -1009,8 +1009,8 @@ function ConnectedAppContent({ services }: { services: AppServices }) {
       launcher.launch,
     ],
   );
-  const titleBarRows = useMemo(
-    () => <PanelTitleBarRows panels={launcher.available} />,
+  const titleBarStart = useMemo(
+    () => <PanelTitleBarStart panels={launcher.available} />,
     [launcher.available],
   );
   const backdrop = useMemo(
@@ -1424,7 +1424,7 @@ function ConnectedAppContent({ services }: { services: AppServices }) {
           pluginRecommendations={pluginRecommendations}
           searchServices={services}
           launchers={launchers}
-          titleBarRows={titleBarRows}
+          titleBarStart={titleBarStart}
           backdrop={backdrop}
           companion={companionPageKey ? undefined : companion}
           pages={startup === "ready" ? route.pages : noPages}
