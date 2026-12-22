@@ -62,6 +62,10 @@ test("dropping outside All plugins leaves pins alone", async ({
     if (outside) {
       const bounds = await popup.boundingBox();
       await page.mouse.move(bounds.x + bounds.width + 32, y, { steps: 8 });
+      // Release only once the drag has left every row, or the drop can still
+      // land on the last row the drag library processed.
+      await expect(popup.locator("[data-dragging]")).toHaveCount(1);
+      await expect(popup.locator(".buzz-drop-line")).toHaveCount(0);
     }
     await page.mouse.up();
   };
@@ -118,6 +122,9 @@ test("a hover-opened All plugins closes after a drop outside it", async ({
   await page.mouse.move(box.x + box.width / 2, y + 40, { steps: 6 });
   const bounds = await popup.boundingBox();
   await page.mouse.move(bounds.x + bounds.width + 200, y + 40, { steps: 8 });
+  // As above: release once the drag has left every row.
+  await expect(popup.locator("[data-dragging]")).toHaveCount(1);
+  await expect(popup.locator(".buzz-drop-line")).toHaveCount(0);
   await page.mouse.up();
   await expect(popup).toBeHidden();
   await expect
