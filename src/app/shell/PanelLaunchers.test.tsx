@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { RegisteredPanel } from "../../features/panels/service";
-import { PanelTitleBarRows } from "./PanelLaunchers";
+import { PanelTitleBarStart } from "./PanelLaunchers";
 
 afterEach(() => {
   cleanup();
@@ -12,7 +12,7 @@ afterEach(() => {
 
 const panel = (
   id: string,
-  titleBarRow?: RegisteredPanel["titleBarRow"],
+  titleBarStart?: RegisteredPanel["titleBarStart"],
 ): RegisteredPanel => ({
   id,
   key: `fixture:${id}`,
@@ -20,18 +20,18 @@ const panel = (
   revision: "1",
   title: id,
   matches: () => false,
-  ...(titleBarRow && { titleBarRow }),
+  ...(titleBarStart && { titleBarStart }),
   component: () => null,
 });
 
-it("renders title bar rows, isolating one that fails", () => {
+it("renders title bar start controls, isolating one that fails", () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const { container } = render(
     <div>
-      <PanelTitleBarRows
+      <PanelTitleBarStart
         panels={[
           panel("plain"),
-          panel("pins", () => <nav aria-label="Pinned" />),
+          panel("recent", () => <nav aria-label="Recent" />),
           panel("broken", () => {
             throw new Error("broken");
           }),
@@ -39,17 +39,19 @@ it("renders title bar rows, isolating one that fails", () => {
       />
     </div>,
   );
-  expect(screen.getByRole("navigation", { name: "Pinned" })).toBeVisible();
+  expect(screen.getByRole("navigation", { name: "Recent" })).toBeVisible();
   expect(screen.getByRole("status")).toHaveTextContent(
     "broken controls unavailable",
   );
   expect(container.firstElementChild?.childElementCount).toBe(2);
 });
 
-it("leaves the row container empty while no row renders anything", () => {
+it("leaves the slot empty while no control renders anything", () => {
   const { container } = render(
     <div>
-      <PanelTitleBarRows panels={[panel("plain"), panel("idle", () => null)]} />
+      <PanelTitleBarStart
+        panels={[panel("plain"), panel("idle", () => null)]}
+      />
     </div>,
   );
   expect(container.firstElementChild).toBeEmptyDOMElement();

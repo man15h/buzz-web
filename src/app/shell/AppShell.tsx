@@ -107,7 +107,7 @@ function AppShellContent({
   onCommunitySelect,
   onOpenTarget,
   launchers,
-  titleBarRows,
+  titleBarStart,
   backdrop,
   companion,
   creationAction,
@@ -157,8 +157,8 @@ function AppShellContent({
   /** Community menu destinations, opened through the host's navigation. */
   onOpenTarget?: (target: OpenTarget) => void;
   launchers?: ReactNode;
-  /** Full-width plugin rows below the title bar; hidden while they render nothing. */
-  titleBarRows?: ReactNode;
+  /** Plugin controls between Forward and Search. */
+  titleBarStart?: ReactNode;
   /** Plugin-painted layers behind the shell; absent by default. */
   backdrop?: ReactNode;
   companion?: ReactNode;
@@ -405,6 +405,9 @@ function AppShellContent({
               room={toolbarRoom}
             />
           )}
+          {titleBarStart && (
+            <div className="shell-title-bar-start">{titleBarStart}</div>
+          )}
         </div>
         <div ref={searchRef} className="shell-menu-search">
           <PageSearch
@@ -462,6 +465,7 @@ function AppShellContent({
       navigationService,
       navigationToolbar,
       toolbarRoom,
+      titleBarStart,
       pages,
       onSelect,
       searchServices,
@@ -508,7 +512,6 @@ function AppShellContent({
         Skip to content
       </a>
       {chrome}
-      <div className="shell-title-bar-rows">{titleBarRows}</div>
 
       <div className="shell-frame">
         {dockPages.length > 0 && (

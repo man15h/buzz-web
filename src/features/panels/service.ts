@@ -86,9 +86,11 @@ export type Panel = Readonly<{
   launcher?: Readonly<{ icon: string; target: string }>;
   /** Optional live controls beside shell search; lifetime remains plugin-owned. */
   toolbar?: ComponentType;
-  /** Optional full-width row below the title bar, above every page. The row
-   * collapses while no contribution renders anything into it. */
-  titleBarRow?: ComponentType;
+  /** Optional live controls in the title bar between Forward and Search,
+   * after the host's navigation controls, in panel order. One that renders
+   * nothing takes no space. Lifetime remains plugin-owned. Check
+   * `panels.titleBarStartControls` first; older hosts ignore it. */
+  titleBarStart?: ComponentType;
   // Optional channel-header launcher. The page supplies context and owns placement.
   channelLauncher?: ComponentType<ChannelLauncherProps>;
   /** Optional Channels menu placement; eligibility is presentation-only, not access. */
@@ -204,6 +206,9 @@ export type Panels = {
    * Does nothing outside a tab. Absent on hosts
    * that predate it, so feature-detect before calling. */
   useTabTitle?: typeof usePanelTabTitle;
+  /** `register` accepts `titleBarStart`. Absent on older hosts, which
+   * ignore it. */
+  readonly titleBarStartControls?: true;
 };
 declare module "@deepseek-ai/cordis" {
   interface Context {
@@ -211,6 +216,7 @@ declare module "@deepseek-ai/cordis" {
   }
 }
 export class PanelsService extends Service implements Panels {
+  readonly titleBarStartControls = true as const;
   readonly ui: Panels["ui"] = Object.freeze({
     Workspace: PanelWorkspace,
     useSplit: usePluginPanelSplit,
@@ -268,10 +274,10 @@ export class PanelsService extends Service implements Panels {
     if (panel.toolbar !== undefined && typeof panel.toolbar !== "function")
       throw new Error("A panel toolbar needs a component");
     if (
-      panel.titleBarRow !== undefined &&
-      typeof panel.titleBarRow !== "function"
+      panel.titleBarStart !== undefined &&
+      typeof panel.titleBarStart !== "function"
     )
-      throw new Error("A panel title bar row needs a component");
+      throw new Error("A panel's title bar start needs a component");
     if (
       panel.channelLauncher !== undefined &&
       typeof panel.channelLauncher !== "function"
