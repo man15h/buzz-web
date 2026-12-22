@@ -589,6 +589,9 @@ async function openCrowdedForward(page, app, imagesOnly = false) {
 }
 
 async function scrollFromLatest(page, history, offset) {
+  // A caption just folded or opened leaves the list's height a frame behind its
+  // rows, so measure the end only once the rows have settled.
+  await settle(page, history);
   await history.evaluate((element, offset) => {
     element.scrollTop = element.scrollHeight - element.clientHeight - offset;
   }, offset);
