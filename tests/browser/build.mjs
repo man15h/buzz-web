@@ -191,7 +191,15 @@ function createBuildConfig(normalized, outDir) {
                 // remains part of its focus-restoration journey.
                 const injected = pluginFixtures
                   ? code.replace("= [", `= [ ...${exported},`)
-                  : code.replace(/\];\s*$/, `].concat(${exported});`);
+                  : code.replace(
+                      "  ...orgPlugins,\n];",
+                      `  ...orgPlugins,\n  ...${exported},\n];`,
+                    );
+                // A reshaped plugin list would otherwise build without them.
+                if (injected === code)
+                  throw new Error(
+                    `src/bundled/index.ts no longer has the plugin list ${source} is injected into.`,
+                  );
                 return `import { ${exported} } from ${JSON.stringify(join(root, `tests/browser/${source}.tsx`))};\n${injected}`;
               },
             },
