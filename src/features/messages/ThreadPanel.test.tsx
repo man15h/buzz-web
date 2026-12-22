@@ -2042,6 +2042,28 @@ it("preserves reading above the bottom through live updates and refresh, then re
   h.render();
   expect(h.element.scrollTop).toBe(4900);
 });
+it("keeps following when closed details open again before the browser reports their clamp", async () => {
+  const h = messagesHarness();
+  h.render();
+  h.scroll(3400);
+  const rows = h.element.querySelector("[data-thread-rows]");
+  if (!rows) throw new Error("Missing thread rows");
+  const details = document.createElement("div");
+  details.setAttribute("data-activity-details", "");
+  await act(async () => rows.append(details));
+
+  // Closing them shortens the page, which clamps the offset at once and only
+  // queues its scroll event.
+  h.resize(3900);
+  h.element.scrollTop = 3300;
+  await act(async () => details.remove());
+  h.resize(4000);
+  await act(async () => rows.append(details));
+  fireEvent.scroll(h.element);
+  h.deliverResize();
+  expect(h.element.scrollTop).toBe(3400);
+  h.unmount();
+});
 it("counts replies recovered after a completed traversal, not initial history pages", () => {
   const h = messagesHarness();
   h.snapshot.status = "loading";

@@ -2866,7 +2866,35 @@ function ThreadMessages({
     observer.observe(element);
     observer.observe(content);
     observer.observe(end);
-    return () => observer.disconnect();
+    // Closing activity details can clamp a following reader's offset, and the
+    // same details can open again before the browser delivers that clamp's
+    // scroll. The height then matches the one saved before they closed, and the
+    // clamp would read as the reader leaving the end. Save the shorter page
+    // while it can still be measured. Other changes measure no layout here.
+    const closed = new MutationObserver((records) => {
+      const previous = resizePosition.current;
+      if (
+        previous &&
+        follow.current &&
+        !jumpingToLatest.current &&
+        !olderAnchor.current &&
+        records.some((record) =>
+          [...record.removedNodes].some(
+            (node) =>
+              node instanceof Element &&
+              (node.matches("[data-activity-details]") ||
+                node.querySelector("[data-activity-details]")),
+          ),
+        ) &&
+        element.scrollHeight < previous.contentHeight
+      )
+        captureResizePosition();
+    });
+    closed.observe(content, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      closed.disconnect();
+    };
   }, [
     active,
     initialPositioned,
