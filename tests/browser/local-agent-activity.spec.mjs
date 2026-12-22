@@ -3,7 +3,7 @@ import { npubEncode } from "nostr-tools/nip19";
 import { hoverMessage } from "./message-actions.mjs";
 import { test, expect } from "./fixture.mjs";
 import { activate, open } from "./timeline.mjs";
-import { openPage } from "./navigation.mjs";
+import { openPage, widenForDock } from "./navigation.mjs";
 import { animationsSettled } from "./animations.mjs";
 
 // A press on a focused Stop, dragged off to cancel it, ends without keyboard
@@ -945,6 +945,7 @@ test("the published-activity tab shows turns its agent published", async ({
       await page.evaluate((value) => {
         document.documentElement.style.fontSize = value;
       }, size);
+      await widenForDock(page, width, 950);
       await expect
         .poll(async () => {
           const label = await toolSummary

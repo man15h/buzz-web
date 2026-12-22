@@ -55,6 +55,16 @@ export function dockTab(page, name) {
   return appsDock(page).getByRole("tab", { name, exact: true });
 }
 
+// The left bar sits beside the page at every width. A journey that pins the
+// page's own width at a phone size widens the window by the bar, so the page
+// keeps the width the journey was written for.
+export async function widenForDock(page, width, height) {
+  const dock = await page
+    .locator(".shell-side-dock")
+    .evaluate((node) => node.getBoundingClientRect().width);
+  await page.setViewportSize({ width: Math.ceil(width + dock), height });
+}
+
 export async function openPage(page, name, { connected = true } = {}) {
   // The community switcher appears after local startup has replaced the launch view.
   await expect(

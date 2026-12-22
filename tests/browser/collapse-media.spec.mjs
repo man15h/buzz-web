@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { test, expect } from "./fixture.mjs";
 import { hoverMessage } from "./message-actions.mjs";
+import { widenForDock } from "./navigation.mjs";
 import { open, settle, wheel } from "./timeline.mjs";
 
 const mediaOrigin = "https://primary.example/media/";
@@ -323,6 +324,7 @@ for (const [width, scale] of [
       scale,
     );
     const { row, append, history } = await openMediaFixture(page, app);
+    await widenForDock(page, width, 800);
     const viewer = page.getByRole("dialog", { name: "Image viewer" });
     const report = [];
     for (const own of [false, true]) {
@@ -573,6 +575,7 @@ async function openCrowdedForward(page, app, imagesOnly = false) {
     localStorage.setItem("buzz-font-scale.v1", "2"),
   );
   const { history, row, append } = await openMediaFixture(page, app);
+  await widenForDock(page, 480, 800);
   const { card, target } = forwardGallery(
     row,
     append,
@@ -1187,6 +1190,9 @@ for (const imagesOnly of [true, false]) {
     for (const width of imagesOnly ? [580] : [649, 650, 651, 660, 680]) {
       await page.setViewportSize({ width, height: 800 });
       const sidebar = width > 650;
+      // Above the breakpoint the sidebar and the left bar both sit beside the
+      // conversation, so the window grows by the bar to keep the card's width.
+      if (sidebar) await widenForDock(page, width, 800);
       if (sidebar) await expect(beta).toBeVisible();
       else await expect(beta).toBeHidden();
       await alignForPointer(page, history, gallery);
@@ -1352,6 +1358,7 @@ for (const adjacent of ["expand control", "wrapped caption link"]) {
       localStorage.setItem("buzz-font-scale.v1", "2"),
     );
     const { history, row, append } = await openMediaFixture(page, app);
+    await widenForDock(page, 480, 1100);
     const { target, card } = forwardGallery(
       row,
       append,
