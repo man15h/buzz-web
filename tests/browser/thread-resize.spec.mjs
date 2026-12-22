@@ -203,9 +203,11 @@ test("thread splitter tracks the conversation reserve as interface size changes"
   await thread
     .getByRole("textbox", { name: "Reply to thread", exact: true })
     .fill("A thread draft");
+  // The left bar takes about 3rem of the window, so the 90% step is 48px
+  // wider than main's to keep the board clear of the overlay breakpoint.
   for (const [viewport, scale] of [
     [808, 0.8],
-    [872, 0.9],
+    [920, 0.9],
     [808, 12.825 / 16],
   ]) {
     await page.evaluate((scale) => {
@@ -272,10 +274,10 @@ test("thread splitter tracks the conversation reserve as interface size changes"
       expect(precision.queryContainer).toBe("inline-size");
       expect(precision.containerInsets).toEqual([0, 0, 0, 0]);
       expect(precision.boardInsets).toEqual([0, 0, 0, 0]);
-      expect(precision.containerWidth).toBe(531.53125);
+      expect(precision.containerWidth).toBe(528.328125);
       expect(precision.boardWidth).toBe(precision.cqw);
       expect(precision.boardWidth).toBe(precision.containerWidth);
-      expect(precision.clientWidth).toBe(532);
+      expect(precision.clientWidth).toBe(528);
     }
     expect.soft(narrow.min).toBeLessThanOrEqual(narrow.now);
     expect.soft(narrow.now).toBe(narrow.max);
