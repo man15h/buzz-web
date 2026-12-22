@@ -611,6 +611,8 @@ export function EditableInput({
     { apply(): boolean; resolve(applied: boolean): void }[]
   >([]);
   const pointing = useRef(false);
+  /** Set while the drag auto-scroll replays a move, which scrolls on its own. */
+  const replaying = useRef(false);
   const nativeEditing = useRef(false);
   const plain = useRef<PlainLink[]>([]);
   const locked = useRef(false);
@@ -637,17 +639,65 @@ export function EditableInput({
       if (!(event.target as Element | null)?.closest?.(".inline-chip-remove"))
         root.setAttribute("data-pointer-selecting", "");
     };
+    // ProseMirror drives drag selection itself and prevents the browser's
+    // default, which also stops the browser scrolling a long draft while the
+    // pointer is past its top or bottom edge. Scroll it here, and replay the
+    // move at the edge so ProseMirror extends the selection into the new text.
+    let drag: MouseEvent | undefined;
+    let frame = 0;
+    let last: number | undefined;
+    const scroll = (now: number) => {
+      frame = 0;
+      const elapsed = now - (last ?? now - 1000 / 60);
+      last = undefined;
+      if (
+        !drag?.defaultPrevented ||
+        !root.hasAttribute("data-pointer-selecting")
+      )
+        return;
+      const { top, bottom, left, right } = root.getBoundingClientRect();
+      const y = drag.clientY;
+      const past = y < top ? y - top : y > bottom ? y - bottom : 0;
+      // Up to 800px a second, faster the further past the edge, so every line
+      // passes on screen at any refresh rate.
+      const speed = Math.min(Math.abs(past), 100) * 8;
+      const before = root.scrollTop;
+      root.scrollTop +=
+        Math.sign(past) * Math.max(1, Math.round((speed * elapsed) / 1000));
+      if (root.scrollTop === before) return;
+      last = now;
+      replaying.current = true;
+      root.dispatchEvent(
+        new MouseEvent("mousemove", {
+          bubbles: true,
+          buttons: drag.buttons,
+          clientX: Math.min(Math.max(drag.clientX, left + 1), right - 1),
+          clientY: Math.min(Math.max(y, top + 1), bottom - 1),
+        }),
+      );
+      replaying.current = false;
+      frame = requestAnimationFrame(scroll);
+    };
+    const move = (event: MouseEvent) => {
+      if (!event.isTrusted || !root.hasAttribute("data-pointer-selecting"))
+        return;
+      drag = event;
+      if (!frame) frame = requestAnimationFrame(scroll);
+    };
     const release = () => {
       pointing.current = false;
       root.removeAttribute("data-pointer-selecting");
     };
     root.addEventListener("pointerdown", select);
+    document.addEventListener("mousemove", move);
     document.addEventListener("pointerup", release);
     document.addEventListener("pointercancel", release);
     document.defaultView?.addEventListener("blur", release);
     return () => {
       release();
+      cancelAnimationFrame(frame);
       root.removeEventListener("pointerdown", select);
+      document.removeEventListener("mousemove", move);
       document.removeEventListener("pointerup", release);
       document.removeEventListener("pointercancel", release);
       document.defaultView?.removeEventListener("blur", release);
@@ -2816,6 +2866,7 @@ export function EditableInput({
         state: state(),
         editable,
         handleScrollToSelection(view) {
+          if (replaying.current) return true;
           const { onScrollCaret } = current.current;
           const { empty, head } = view.state.selection;
           if (onScrollCaret && empty && view.hasFocus()) {

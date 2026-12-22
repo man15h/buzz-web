@@ -420,8 +420,11 @@ if that desktop app is up and running.
   A message with several images has **Download all images** in its **More
   message actions (⋯)** menu, which saves each one to Downloads.
 - **Chats** are **Ongoing** or **Temporary**, which archive after a while
-  without messages. The model picker beside Send changes the model for that
-  chat. Sharing a chat with a channel shares its whole history.
+  without messages. A temporary chat's header always shows a clock after its
+  name; hover it to see the time left, rounded down to whole days, hours or
+  minutes. A clock also appears beside it in the sidebar when it's within
+  three days of archiving. The model picker beside Send changes the model for
+  that chat. Sharing a chat with a channel shares its whole history.
   If Buzz chooses an automatic title while you’re renaming the chat in the
   same session, you can still save the name you typed.
 - **Link a PR to a chat.** With the GitHub plugin on, open a PR message's

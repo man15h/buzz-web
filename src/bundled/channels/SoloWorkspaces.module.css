@@ -25,7 +25,8 @@
 }
 
 .nameEditorRow > .conversationIcon {
-  height: var(--session-action-size);
+  /* Matches the row it replaces, so renaming never moves the glyph. */
+  height: var(--sidebar-row-height, var(--session-action-size));
   color: var(--text-subtle);
 }
 
