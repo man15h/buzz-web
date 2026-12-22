@@ -575,7 +575,6 @@ async function openCrowdedForward(page, app, imagesOnly = false) {
     localStorage.setItem("buzz-font-scale.v1", "2"),
   );
   const { history, row, append } = await openMediaFixture(page, app);
-  await widenForDock(page, 480, 800);
   const { card, target } = forwardGallery(
     row,
     append,
@@ -585,6 +584,8 @@ async function openCrowdedForward(page, app, imagesOnly = false) {
   const previews = card.locator(mediaPreview);
   await expect(previews).toHaveCount(4);
   await expect(previews.first()).toHaveAttribute("data-image-ready", "true");
+  // Widen once the gallery has loaded at the phone width it was sent at.
+  await widenForDock(page, 480, 800);
   return { history, card, target, previews };
 }
 
