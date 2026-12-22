@@ -16,8 +16,7 @@ function stored(): Partial<Saved> {
         typeof raw?.viewer === "string" && HEX.test(raw.viewer)
           ? raw.viewer
           : undefined,
-      community:
-        typeof raw?.community === "string" ? raw.community : undefined,
+      community: typeof raw?.community === "string" ? raw.community : undefined,
     };
   } catch {
     return {};
