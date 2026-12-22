@@ -1,4 +1,5 @@
 import { test, expect } from "./fixture.mjs";
+import { widenForDock } from "./navigation.mjs";
 import { generateSecretKey } from "nostr-tools";
 import {
   expectMessageActionsHidden,
@@ -49,6 +50,7 @@ async function present(page, { mode, width, scale }) {
     "--buzz-text-scale",
     String(scale),
   );
+  if (width === 390) await widenForDock(page, width, 720);
 }
 
 function accessControls(page) {
