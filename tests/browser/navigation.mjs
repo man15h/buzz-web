@@ -86,11 +86,10 @@ export async function widenForDock(page, width, height) {
   await expect
     .poll(() => requested, { message: "lazy sentinel requested after widen" })
     .toBe(true);
-  await page.evaluate(() =>
-    document
-      .querySelectorAll("img[data-dock-barrier]")
-      .forEach((node) => node.remove()),
-  );
+  await page.evaluate(() => {
+    for (const node of document.querySelectorAll("img[data-dock-barrier]"))
+      node.remove();
+  });
   await page.unroute(url);
 }
 
