@@ -86,7 +86,7 @@ const claudeHarness: BundledPlugin = {
   enabledByDefault: true,
 };
 
-export const bundledPlugins: readonly BundledPlugin[] = [
+const allBundledPlugins: readonly BundledPlugin[] = [
   {
     manifest: { ...meshManifest, apiVersion: 1 },
     load: () => import("./mesh-compute"),
@@ -312,3 +312,40 @@ export const bundledPlugins: readonly BundledPlugin[] = [
   // An organization's own build may bundle plugins here (org.ts).
   ...orgPlugins,
 ];
+
+// Plugins the static web build skips: it has no native host, so these would be
+// listed but do nothing. The desktop build keeps every one.
+const webSkippedPlugins = new Set([
+  // Need the desktop app: local agents and harnesses, a terminal, calls,
+  // local files, the device's network or its microphone.
+  "buzz.claude-code",
+  "buzz.codex",
+  "buzz.goose",
+  "buzz.pi",
+  "buzz.acp",
+  "buzz.terminal",
+  "buzz.huddles",
+  "buzz.changesets",
+  "buzz.web-previews",
+  "buzz.mesh-compute",
+  "block.builderlab",
+  "buzz.typesafe",
+  "buzz.usage",
+  "buzz.smart-routing",
+  "buzz.voice-jump",
+  "buzz.plugin-development",
+  // Run over the relay, but their web side is not built yet. Drop an id here
+  // once its plugin works in the browser.
+  "buzz.workflows",
+  "buzz.scheduled",
+  "buzz.reminders",
+  "buzz.relay-staff", // Moderation; buzz.moderation (Membership) stays.
+  "buzz.watching", // Attention
+]);
+
+export const bundledPlugins: readonly BundledPlugin[] =
+  import.meta.env.VITE_BUZZ_WEB === "1"
+    ? allBundledPlugins.filter(
+        ({ manifest }) => !webSkippedPlugins.has(manifest.id),
+      )
+    : allBundledPlugins;
