@@ -352,8 +352,8 @@ confirmedPresence(
       await avatar.click();
       await expect(account).toBeHidden();
       await avatar.click();
-      // The account popup opens below the header controls.
-      // Click exposed content beside it to exercise outside dismissal.
+      // The account popup opens beside the controls at the foot of the dock.
+      // Click exposed content above it to exercise outside dismissal.
       const main = page.getByRole("main");
       const bounds = await main.boundingBox();
       await main.click({
@@ -390,7 +390,13 @@ confirmedPresence(
       await expect(
         page.getByRole("button", { name: /^Community switcher:/ }),
       ).toBeFocused();
-      // The account controls follow search in the header.
+      await tab(true);
+      await expect(
+        page
+          .getByRole("navigation", { name: "Apps dock" })
+          .getByRole("tab")
+          .and(page.locator('[tabindex="0"]')),
+      ).toBeFocused();
       await tab(true);
       await expect(button(page, "Search Buzz")).toBeFocused();
     }

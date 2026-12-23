@@ -196,18 +196,16 @@ async function shellFits(page, width, bestieLabel = "Create an agent") {
   );
   expect(actions.x + actions.width).toBeLessThanOrEqual(width);
   const profile = await box(button(page, "Your profile"));
-  // Account controls sit together in the header, inside the window.
+  // Account controls remain reachable below the independently scrolling apps.
   for (const control of [communities, profile]) {
-    expect(control.x).toBeGreaterThanOrEqual(actions.x);
-    expect(control.x + control.width).toBeLessThanOrEqual(
-      actions.x + actions.width,
-    );
-    expect(control.y).toBeGreaterThanOrEqual(actions.y);
+    expect(control.x).toBeGreaterThanOrEqual(dock.x);
+    expect(control.x + control.width).toBeLessThanOrEqual(dock.x + dock.width);
+    expect(control.y).toBeGreaterThanOrEqual(dock.y);
     expect(control.y + control.height).toBeLessThanOrEqual(
-      actions.y + actions.height,
+      dock.y + dock.height,
     );
   }
-  expect(communities.x + communities.width).toBeLessThanOrEqual(profile.x);
+  expect(communities.y + communities.height).toBeLessThanOrEqual(profile.y);
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
     .toBe(width);

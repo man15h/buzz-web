@@ -124,8 +124,8 @@ if that desktop app is up and running.
 
 ## Where things are
 
-- **Top bar**: your communities and your profile picture, which opens
-  **Settings**, sit at its right.
+- **Left bar**: your communities and your profile picture, which opens
+  **Settings**, sit at its foot, below the app tabs.
 - **Sidebar cards**: when a card has more conversations than it can show,
   choose **See all** to browse them in the sidebar. Opening a conversation keeps
   that card's list open. Use **Back** or press **Escape** in the list to return
