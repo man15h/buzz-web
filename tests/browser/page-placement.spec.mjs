@@ -467,15 +467,17 @@ test("a page sidebar uses the shell slot, generic toggle, theme, and narrow draw
     expect(geometryAndColors.action.bottom).toBeLessThanOrEqual(
       geometryAndColors.slot.bottom,
     );
-    // The header's account controls, then the dock, come before the sidebar
-    // in tab order.
-    await page.getByRole("button", { name: /^Community switcher:/ }).focus();
+    // The dock's tabs, then its account controls, come before the sidebar in
+    // tab order.
+    await dockTab(page, "Messages").focus();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("button", { name: /^Community switcher:/ }),
+    ).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(
       page.getByRole("button", { name: "Your profile", exact: true }),
     ).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(dockTab(page, "Messages")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(action).toBeFocused();
     await page.getByRole("button", { name: "Hide sidebar" }).click();

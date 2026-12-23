@@ -425,32 +425,6 @@ function AppShellContent({
         >
           <div className="shell-actions-fixed">
             {launchers}
-            <CommunityPicker
-              communities={communities}
-              unreads={communityUnreads}
-              invite={invite}
-              joinVisit={joinVisit}
-              onJoin={onJoin}
-              joinReports={joinReports}
-              onInviteClose={onInviteClose}
-              settingsCards={settingsCards}
-              federatedIdentity={federatedIdentity}
-              onSelect={onCommunitySelect}
-              onOpenTarget={onOpenTarget}
-              open={switcherOpen}
-              onOpenChange={setSwitcherOpen}
-            />
-            <ProfileButton
-              communities={communities}
-              accountActions={accountActions}
-              settingsSelected={selected === "settings"}
-              settingsOpen={settingsOpen}
-              appearance={appearance}
-              pluginRecommendations={pluginRecommendations}
-              onSettings={(section) =>
-                onSelect("settings", section ? { section } : undefined)
-              }
-            />
             <WindowControls />
           </div>
         </div>
@@ -470,6 +444,41 @@ function AppShellContent({
       onSelect,
       searchServices,
       launchers,
+    ],
+  );
+  // Like the header's chrome, these follow their own inputs, not each visit.
+  const account = useMemo(
+    () => (
+      <div className="shell-community-switcher">
+        <CommunityPicker
+          communities={communities}
+          unreads={communityUnreads}
+          invite={invite}
+          joinVisit={joinVisit}
+          onJoin={onJoin}
+          joinReports={joinReports}
+          onInviteClose={onInviteClose}
+          settingsCards={settingsCards}
+          federatedIdentity={federatedIdentity}
+          onSelect={onCommunitySelect}
+          onOpenTarget={onOpenTarget}
+          open={switcherOpen}
+          onOpenChange={setSwitcherOpen}
+        />
+        <ProfileButton
+          communities={communities}
+          accountActions={accountActions}
+          settingsSelected={selected === "settings"}
+          settingsOpen={settingsOpen}
+          appearance={appearance}
+          pluginRecommendations={pluginRecommendations}
+          onSettings={(section) =>
+            onSelect("settings", section ? { section } : undefined)
+          }
+        />
+      </div>
+    ),
+    [
       communities,
       communityUnreads,
       invite,
@@ -487,6 +496,7 @@ function AppShellContent({
       settingsOpen,
       appearance,
       pluginRecommendations,
+      onSelect,
     ],
   );
   const creation = useMemo(
@@ -514,9 +524,9 @@ function AppShellContent({
       {chrome}
 
       <div className="shell-frame">
-        {dockPages.length > 0 && (
-          <nav className="shell-side-dock" aria-label="Apps dock">
-            <div className="shell-dock-pages">
+        <nav className="shell-side-dock" aria-label="Apps dock">
+          <div className="shell-dock-pages">
+            {dockPages.length > 0 && (
               <PageNavigation
                 pages={dockPages}
                 selected={owner}
@@ -524,9 +534,10 @@ function AppShellContent({
                 onSelect={onSelect}
                 placement="dock"
               />
-            </div>
-          </nav>
-        )}
+            )}
+          </div>
+          {account}
+        </nav>
         <div className="shell-workspace">
           <div
             ref={workspaceRef}

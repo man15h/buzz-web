@@ -86,6 +86,8 @@
   --floating-inset: var(--space-2);
   --interaction-row-hover: var(--affordance-subtle-hover);
   width: 18rem;
+  /* The shared menu minimum outgrows a phone at the largest text size. */
+  min-width: 0;
   padding: var(--space-2);
 }
 /* biome-ignore lint/correctness/noUnknownPseudoClass: Direct profile actions match the compact sidenav rows. */
