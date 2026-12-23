@@ -1342,7 +1342,9 @@ export function PluginImport({
   );
   return (
     <>
+      {/* The web installs only what the site lists, so it offers no Add. */}
       {!updateId &&
+        !gitOnly &&
         (actionTarget ? createPortal(addButton, actionTarget) : addButton)}
       {updateId && !updateAction && (
         <section aria-label="Plugin updates" className="text-body-sm">

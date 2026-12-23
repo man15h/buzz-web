@@ -273,14 +273,19 @@ function setup({
   open = vi.fn(async () => ({ status: "opened" })),
   plugins = [info("example.market", "Market")],
   hostOwned = [],
+  managed,
 }: {
   imports?: object | null;
   gitImports?: object;
+  managed?: object;
   open?: () => Promise<{ status: string }>;
   plugins?: PluginInfo[];
   hostOwned?: PluginInfo["manifest"][];
 } = {}) {
-  let configuration: ConfigurationState = ready(plugins);
+  let configuration = {
+    ...ready(plugins),
+    ...(managed && { managed }),
+  } as ConfigurationState;
   const managerListeners = new Set<() => void>();
   const manager = {
     imports: imports ?? undefined,
@@ -1631,16 +1636,29 @@ it("is unavailable without native imports or outside the browser's sources, befo
   expect(none.open).not.toHaveBeenCalled();
   expect(none.requests.snapshot()).toBeUndefined();
 
-  // The browser reviews only public GitHub repositories pinned to a full commit.
-  const browser = setup({ imports: null, gitImports: {} });
-  const market = await browser.as("example.market");
+  // The browser reviews only what its site's plugin list pins.
   const github = {
     repository: "https://github.com/example-org/plugins",
     reference: "main",
     commit,
   };
+  const browser = setup({
+    imports: null,
+    gitImports: {},
+    managed: {
+      status: "ready",
+      path: "managed-plugins.json",
+      source: "Example Org",
+      problems: [],
+      plugins: [
+        { id: "example.plugin", ...github, path: ".", state: "missing" },
+      ],
+    },
+  });
+  const market = await browser.as("example.market");
   for (const source of [
     base,
+    { ...github, repository: "https://github.com/example-org/other" },
     { ...github, commit: undefined },
     { ...github, commit: "a".repeat(64) },
     {

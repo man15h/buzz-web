@@ -22,7 +22,7 @@ const unreachableIndex = (page, app) => {
   });
 };
 
-test("Community Marketplace opens from the page list, browses the built-in index and offers browser installs", async ({
+test("Community Marketplace opens from the page list, browses the built-in index and hands unlisted installs to the desktop app", async ({
   page,
   app,
 }) => {
@@ -42,20 +42,20 @@ test("Community Marketplace opens from the page list, browses the built-in index
   await expect(
     page.getByText("Shortcut counter", { exact: true }),
   ).toBeVisible();
-  // GitHub listings pinned to a commit install in the browser too.
+  // The site lists no plugins, so installs are handed off to the desktop app.
   await expect(page.getByRole("button", { name: "Add to Buzz" })).toHaveCount(
-    1,
+    0,
   );
   await page.getByRole("searchbox").fill("");
   await page
     .getByRole("button", { name: "Details for Counter playground" })
     .click();
   await expect(
-    page.getByRole("button", { name: "Add to Buzz" }).first(),
-  ).toBeVisible();
-  await expect(
     page.getByRole("link", { name: "Open in the Buzz desktop app" }),
-  ).toHaveCount(0);
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add to Buzz" })).toHaveCount(
+    0,
+  );
 });
 
 test("the Add your plugin dialog keeps its actions in view in a short window", async ({

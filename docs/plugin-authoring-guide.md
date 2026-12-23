@@ -556,9 +556,10 @@ your plugin stopping aborts the `signal` and stops older rows from opening.
 Before offering an install button, call the optional
 `ctx.reflect.get("pluginInstaller")?.canRequestInstall?.(source)` with the
 source you would pass to `requestInstall`. It returns `false` where this host
-can't review that install: the browser reviews only public GitHub repositories
-(`https://github.com/<owner>/<repo>`) pinned to a full 40-character `commit`,
-and saves what it installs in that browser. Like the desktop app, it installs
+can't review that install: the browser reviews only a public GitHub repository
+(`https://github.com/<owner>/<repo>`) at the full 40-character `commit` its
+site's [plugin list](managed-plugins.md#web-build) pins, and saves what it
+installs in that browser. Like the desktop app, it installs
 the commit only when GitHub's API confirms the listed `ref`, a branch or else a
 tag, contains it, and
 refuses when that check can't run, such as past GitHub's anonymous rate limit.
