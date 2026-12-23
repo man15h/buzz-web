@@ -891,7 +891,12 @@ test("dock destinations and titlebar controls remain reachable through scale and
           const sameRow =
             Math.abs(box.y + box.height / 2 - history.y - history.height / 2) <
             1;
-          if (width < 1024 * scale && sameRow) {
+          // The header's 8pt insets, both control groups, the two 24pt gaps and
+          // Search at its 32rem maximum.
+          const roomy =
+            width >=
+            history.width + actions.width + (2 * 8 + 2 * 24 + 512) * scale;
+          if (!roomy && sameRow) {
             // Compact Search fills the available track, retaining the requested 24pt gaps.
             return Math.max(
               Math.abs(box.x - history.x - history.width - 24 * scale),
