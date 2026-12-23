@@ -252,7 +252,7 @@ it("renders the default shell unchanged until a plugin registers a backdrop, and
   await root.fiber.dispose();
 });
 
-it("opens the header's community switcher from Messages in Personal space", async () => {
+it("opens the left bar's community switcher from Messages in Personal space", async () => {
   // No saved community: the shell shows Messages without a session, as after
   // leaving the last community or choosing Personal space.
   const current = createServices();
@@ -302,11 +302,12 @@ it("opens the header's community switcher from Messages in Personal space", asyn
       screen.queryByRole("dialog", { name: "Switch community" }),
     ).toBeNull(),
   );
-  // Focus lands on the header's own trigger, which shows where the switcher lives.
+  // Focus lands on the left bar's own trigger, which shows where the switcher lives.
   expect(
-    within(screen.getByRole("banner")).getByRole("button", {
-      name: /^Community switcher: /,
-    }),
+    within(screen.getByRole("navigation", { name: "Apps dock" })).getByRole(
+      "button",
+      { name: /^Community switcher: / },
+    ),
   ).toHaveFocus();
 });
 
