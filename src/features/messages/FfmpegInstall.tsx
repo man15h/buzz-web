@@ -32,7 +32,7 @@ export function FfmpegInstall({
   const desktop =
     isTauri() &&
     !/^Linux/i.test(navigator.platform) &&
-    window.location.pathname !== "/huddle.html";
+    window.location.pathname !== `${import.meta.env.BASE_URL}huddle.html`;
   const needsUpdate =
     /\.(heic|heif)$/i.test(file.name) || /^image\/hei[cf]/.test(file.type);
   async function install() {

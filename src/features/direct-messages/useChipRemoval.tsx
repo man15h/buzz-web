@@ -10,7 +10,7 @@ export function useChipRemoval() {
   useEffect(() => {
     for (let frame = 1; frame <= 5; frame++) {
       const image = new Image();
-      image.src = `/recipient-removal/poof${frame}@3x.png`;
+      image.src = `${import.meta.env.BASE_URL}recipient-removal/poof${frame}@3x.png`;
     }
   }, []);
   return {
@@ -25,7 +25,9 @@ export function useChipRemoval() {
         },
       ]);
       try {
-        const sound = new Audio("/recipient-removal/plop.m4a");
+        const sound = new Audio(
+          `${import.meta.env.BASE_URL}recipient-removal/plop.m4a`,
+        );
         sound.volume = 0.34;
         void sound.play().catch(() => {});
       } catch {
@@ -50,7 +52,7 @@ export function useChipRemoval() {
               <img
                 key={frame}
                 className={styles.frame}
-                src={`/recipient-removal/poof${frame}@3x.png`}
+                src={`${import.meta.env.BASE_URL}recipient-removal/poof${frame}@3x.png`}
                 alt=""
               />
             ))}
